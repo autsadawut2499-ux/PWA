@@ -1,0 +1,85 @@
+{
+  "subjects": [
+    {
+      "id": "math",
+      "name": "คณิตศาสตร์",
+      "clips": [
+        {
+          "id": "seed-math-placeholder",
+          "title": "ทดสอบเครื่องเล่น (PLACEHOLDER)",
+          "youtubeId": "jNQXAC9IVRw"
+        }
+      ]
+    },
+    {
+      "id": "science",
+      "name": "วิทยาศาสตร์",
+      "clips": []
+    },
+    {
+      "id": "computing",
+      "name": "วิทยาการคำนวณ",
+      "clips": []
+    },
+    {
+      "id": "design-tech",
+      "name": "การออกแบบและเทคโนโลยี",
+      "clips": []
+    },
+    {
+      "id": "thai",
+      "name": "ภาษาไทย",
+      "clips": []
+    },
+    {
+      "id": "english",
+      "name": "ภาษาอังกฤษ",
+      "clips": []
+    },
+    {
+      "id": "social",
+      "name": "สังคมศึกษา",
+      "clips": []
+    },
+    {
+      "id": "history",
+      "name": "ประวัติศาสตร์",
+      "clips": []
+    },
+    {
+      "id": "civics",
+      "name": "หน้าที่พลเมือง",
+      "clips": []
+    },
+    {
+      "id": "health",
+      "name": "สุขศึกษา",
+      "clips": []
+    },
+    {
+      "id": "pe",
+      "name": "พลศึกษา",
+      "clips": []
+    },
+    {
+      "id": "visual-art",
+      "name": "ทัศนศิลป์",
+      "clips": []
+    },
+    {
+      "id": "music",
+      "name": "ดนตรี",
+      "clips": []
+    },
+    {
+      "id": "dance",
+      "name": "นาฏศิลป์",
+      "clips": []
+    },
+    {
+      "id": "career",
+      "name": "การงานอาชีพ",
+      "clips": []
+    }
+  ]
+}
