@@ -105,7 +105,9 @@ export function Hub({ subjects }: { subjects: Subject[] }) {
 
   const selected = subjects.find((subject) => subject.id === selectedSubjectId) ?? null;
   const selectedClips = selected
-    ? feed.clips.filter((clip) => clip.subjectId === selected.id)
+    ? feed.clips
+        .filter((clip) => clip.subjectId === selected.id)
+        .sort((left, right) => left.sortOrder - right.sortOrder)
     : [];
   const musicClips = feed.clips
     .filter((clip) => clip.subjectId === APP_CONFIG.musicSubjectId)
