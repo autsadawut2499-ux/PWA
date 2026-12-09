@@ -5,6 +5,7 @@ import {
   appendLocalSampleClip,
   readLocalSampleClips,
   removeLocalSampleClip,
+  updateLocalSampleClip,
 } from "@/lib/sample-clips";
 
 const INITIAL: ClipFeed = {
@@ -111,6 +112,39 @@ export async function addSharedClip(input: {
     throw new Error(data.error || "ฝังคลิปไม่สำเร็จ");
   }
   emit({ ...snapshot, clips: [...snapshot.clips, data.clip].sort(byOrder) });
+  return data.clip;
+}
+
+export async function updateSharedClip(
+  clip: FeedClip,
+  input: { title: string; description: string; youtubeId: string },
+): Promise<FeedClip> {
+  if (clip.deletable && clip.sample) {
+    const updated = updateLocalSampleClip(clip.id, input);
+    if (!updated) throw new Error("ไม่พบคลิป");
+    emit({
+      ...snapshot,
+      clips: snapshot.clips.map((item) => (item.id === clip.id ? updated : item)).sort(byOrder),
+    });
+    return updated;
+  }
+
+  const response = await fetch(`/api/clips/${encodeURIComponent(clip.id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const data = (await response.json().catch(() => null)) as {
+    clip?: FeedClip;
+    error?: string;
+  } | null;
+  if (!response.ok || !data?.clip) {
+    throw new Error(data?.error || "แก้ไขคลิปไม่สำเร็จ");
+  }
+  emit({
+    ...snapshot,
+    clips: snapshot.clips.map((item) => (item.id === clip.id ? data.clip! : item)).sort(byOrder),
+  });
   return data.clip;
 }
 

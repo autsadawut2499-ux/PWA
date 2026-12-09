@@ -15,6 +15,7 @@ import {
   feedServerSnapshot,
   feedSnapshot,
   subscribeFeed,
+  updateSharedClip,
 } from "@/lib/clip-feed";
 import { APP_CONFIG, getSubjectStyle } from "@/lib/config";
 import type { FeedClip } from "@/lib/feed-clip";
@@ -106,7 +107,9 @@ export function Hub({ subjects }: { subjects: Subject[] }) {
   const selectedClips = selected
     ? feed.clips.filter((clip) => clip.subjectId === selected.id)
     : [];
-  const musicClips = feed.clips.filter((clip) => clip.subjectId === APP_CONFIG.musicSubjectId);
+  const musicClips = feed.clips
+    .filter((clip) => clip.subjectId === APP_CONFIG.musicSubjectId)
+    .sort((left, right) => left.sortOrder - right.sortOrder);
 
   function scrollTop(behavior: ScrollBehavior = "smooth") {
     scrollRef.current?.scrollTo({ top: 0, behavior });
@@ -243,6 +246,14 @@ export function Hub({ subjects }: { subjects: Subject[] }) {
       });
   }
 
+  async function updateClip(
+    clip: FeedClip,
+    input: { title: string; description: string; youtubeId: string },
+  ) {
+    await updateSharedClip(clip, input);
+    setStatusMessage(clip.sample ? "แก้ไขคลิปตัวอย่างแล้ว" : "บันทึกการแก้ไขคลิปแล้ว");
+  }
+
   function deleteClip(clip: FeedClip) {
     const confirmed = window.confirm(
       clip.sample ? `ลบตัวอย่าง "${clip.title}" จากเครื่องนี้?` : `ลบ "${clip.title}"?`,
@@ -296,6 +307,7 @@ export function Hub({ subjects }: { subjects: Subject[] }) {
               onBack={showHome}
               onFocus={focusClip}
               onRetry={retryClip}
+              onUpdate={updateClip}
               onDelete={deleteClip}
               sampleMode={feed.mode === "sample" && feed.status === "ready"}
               statusMessage={statusMessage}

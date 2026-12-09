@@ -1,8 +1,10 @@
 "use client";
 
+import { useState, type FormEvent } from "react";
 import { OfflineBanner, SampleNotice } from "@/components/status-banners";
 import type { FeedClip } from "@/lib/feed-clip";
 import type { Subject } from "@/lib/types";
+import { parseYouTubeId } from "@/lib/youtube-id";
 
 type SubjectScreenProps = {
   subject: Subject;
@@ -13,6 +15,10 @@ type SubjectScreenProps = {
   onBack: () => void;
   onFocus: (clipId: string) => void;
   onRetry: (clipId: string) => void;
+  onUpdate: (
+    clip: FeedClip,
+    input: { title: string; description: string; youtubeId: string },
+  ) => Promise<void>;
   onDelete: (clip: FeedClip) => void;
   statusMessage: string | null;
   sampleMode: boolean;
@@ -27,10 +33,62 @@ export function SubjectScreen({
   onBack,
   onFocus,
   onRetry,
+  onUpdate,
   onDelete,
   statusMessage,
   sampleMode,
 }: SubjectScreenProps) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editSource, setEditSource] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  function startEdit(clip: FeedClip) {
+    setEditingId(clip.id);
+    setEditSource(`https://youtu.be/${clip.youtubeId}`);
+    setEditTitle(clip.title);
+    setEditDescription(clip.description);
+    setEditError(null);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditError(null);
+  }
+
+  async function saveEdit(event: FormEvent<HTMLFormElement>, clip: FeedClip) {
+    event.preventDefault();
+    const trimmedTitle = editTitle.trim();
+    if (!trimmedTitle) {
+      setEditError("ใส่ชื่อคลิปก่อนบันทึก");
+      return;
+    }
+
+    const youtubeId = parseYouTubeId(editSource);
+    if (!youtubeId) {
+      setEditError(
+        "ไม่พบรหัสคลิปจากลิงก์หรือโค้ดที่วางมา ลองวางลิงก์ YouTube หรือโค้ด iframe อีกครั้ง",
+      );
+      return;
+    }
+
+    setSaving(true);
+    setEditError(null);
+    try {
+      await onUpdate(clip, {
+        title: trimmedTitle,
+        description: editDescription.trim(),
+        youtubeId,
+      });
+      setEditingId(null);
+    } catch (error: unknown) {
+      setEditError(error instanceof Error ? error.message : "แก้ไขคลิปไม่สำเร็จ");
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
     <div className="flex min-h-full flex-col">
       <header className="sticky top-0 z-20 bg-[#07111f]/92 px-3 py-3 backdrop-blur">
@@ -92,16 +150,94 @@ export function SubjectScreen({
                       ) : null}
                     </div>
                     {clip.deletable ? (
-                      <button
-                        type="button"
-                        className="min-h-11 shrink-0 rounded-full px-3 text-sm font-semibold text-rose-300"
-                        aria-label={`ลบ ${clip.title}`}
-                        onClick={() => onDelete(clip)}
-                      >
-                        ลบ
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          className="min-h-11 rounded-full px-3 text-sm font-semibold text-cyan-300"
+                          aria-label={`แก้ไข ${clip.title}`}
+                          onClick={() => (editingId === clip.id ? cancelEdit() : startEdit(clip))}
+                        >
+                          แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          className="min-h-11 rounded-full px-3 text-sm font-semibold text-rose-300"
+                          aria-label={`ลบ ${clip.title}`}
+                          onClick={() => onDelete(clip)}
+                        >
+                          ลบ
+                        </button>
+                      </div>
                     ) : null}
                   </div>
+                  {editingId === clip.id ? (
+                    <form
+                      className="mt-3 flex flex-col gap-3 rounded-3xl border border-white/10 bg-[#0c1830] p-4"
+                      onSubmit={(event) => void saveEdit(event, clip)}
+                    >
+                      <label
+                        className="flex flex-col gap-2 text-sm font-semibold"
+                        htmlFor={`edit-source-${clip.id}`}
+                      >
+                        ลิงก์วิดีโอ YouTube หรือโค้ด iframe
+                        <textarea
+                          id={`edit-source-${clip.id}`}
+                          value={editSource}
+                          onChange={(event) => setEditSource(event.target.value)}
+                          rows={2}
+                          className="rounded-2xl border border-white/10 bg-[#07111f] px-3 py-2.5 text-base font-medium text-white"
+                        />
+                      </label>
+                      <label
+                        className="flex flex-col gap-2 text-sm font-semibold"
+                        htmlFor={`edit-title-${clip.id}`}
+                      >
+                        ชื่อคลิป
+                        <input
+                          id={`edit-title-${clip.id}`}
+                          value={editTitle}
+                          onChange={(event) => setEditTitle(event.target.value)}
+                          className="min-h-12 rounded-2xl border border-white/10 bg-[#07111f] px-3 text-base font-medium text-white"
+                          autoComplete="off"
+                        />
+                      </label>
+                      <label
+                        className="flex flex-col gap-2 text-sm font-semibold"
+                        htmlFor={`edit-desc-${clip.id}`}
+                      >
+                        คำอธิบายสั้นๆ
+                        <textarea
+                          id={`edit-desc-${clip.id}`}
+                          value={editDescription}
+                          onChange={(event) => setEditDescription(event.target.value)}
+                          rows={2}
+                          maxLength={500}
+                          className="rounded-2xl border border-white/10 bg-[#07111f] px-3 py-2.5 text-base font-medium text-white"
+                        />
+                      </label>
+                      {editError ? (
+                        <p role="alert" className="text-sm font-semibold text-warn">
+                          {editError}
+                        </p>
+                      ) : null}
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="min-h-11 flex-1 rounded-full bg-gradient-to-r from-cyan-500 to-sky-500 text-sm font-semibold text-[#041018] disabled:opacity-60"
+                        >
+                          {saving ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+                        </button>
+                        <button
+                          type="button"
+                          className="min-h-11 rounded-full border border-white/15 px-4 text-sm font-semibold text-slate-300"
+                          onClick={cancelEdit}
+                        >
+                          ยกเลิก
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
                   <button
                     type="button"
                     className="mt-1 min-h-11 text-sm font-semibold text-slate-400"

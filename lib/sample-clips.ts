@@ -81,6 +81,27 @@ export function appendLocalSampleClip(input: {
   return { ...clip, sample: true, deletable: true };
 }
 
+export function updateLocalSampleClip(
+  id: string,
+  input: { title: string; description: string; youtubeId: string },
+): FeedClip | null {
+  const existing = readStored();
+  let updated: StoredSample | null = null;
+  const next = existing.map((clip) => {
+    if (clip.id !== id) return clip;
+    updated = {
+      ...clip,
+      title: input.title,
+      description: input.description,
+      youtubeId: input.youtubeId,
+    };
+    return updated;
+  });
+  if (!updated) return null;
+  writeStored(next);
+  return { ...(updated as StoredSample), sample: true, deletable: true };
+}
+
 export function removeLocalSampleClip(id: string) {
   writeStored(readStored().filter((clip) => clip.id !== id));
 }
