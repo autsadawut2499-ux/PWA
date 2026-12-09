@@ -134,17 +134,17 @@ export function SubjectScreen({
                       referrerPolicy="strict-origin-when-cross-origin"
                     />
                   </div>
-                  <div className="mt-3 flex items-start justify-between gap-3">
+                  <div className="mt-2 flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <button
                         type="button"
-                        className="text-left text-lg font-semibold leading-snug"
+                        className="text-left text-xs font-semibold leading-snug"
                         onClick={() => onFocus(clip.id)}
                       >
                         {clip.title}
                       </button>
                       {clip.description ? (
-                        <p className="mt-1 text-sm leading-relaxed text-slate-400">
+                        <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
                           {clip.description}
                         </p>
                       ) : null}
@@ -153,7 +153,7 @@ export function SubjectScreen({
                       <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
-                          className="min-h-11 rounded-full px-3 text-sm font-semibold text-cyan-300"
+                          className="min-h-8 rounded-full px-2.5 text-[11px] font-semibold text-cyan-300"
                           aria-label={`แก้ไข ${clip.title}`}
                           onClick={() => (editingId === clip.id ? cancelEdit() : startEdit(clip))}
                         >
@@ -161,7 +161,7 @@ export function SubjectScreen({
                         </button>
                         <button
                           type="button"
-                          className="min-h-11 rounded-full px-3 text-sm font-semibold text-rose-300"
+                          className="min-h-8 rounded-full px-2.5 text-[11px] font-semibold text-rose-300"
                           aria-label={`ลบ ${clip.title}`}
                           onClick={() => onDelete(clip)}
                         >
@@ -240,7 +240,7 @@ export function SubjectScreen({
                   ) : null}
                   <button
                     type="button"
-                    className="mt-1 min-h-11 text-sm font-semibold text-slate-400"
+                    className="mt-0.5 min-h-8 text-[11px] font-semibold text-slate-400"
                     onClick={() => onRetry(clip.id)}
                   >
                     ลองโหลดใหม่
