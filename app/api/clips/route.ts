@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { NO_STORE_HEADERS } from "@/lib/config";
 import {
   databaseUrl,
   isYouTubeId,
@@ -9,7 +10,7 @@ import {
   type ClipRow,
 } from "@/lib/db";
 
-const noStore = { "cache-control": "no-store" };
+const noStore = NO_STORE_HEADERS;
 
 export async function GET(request: Request) {
   await connection();
@@ -28,13 +29,13 @@ export async function GET(request: Request) {
     }
     const rows = subjectId
       ? await sql`
-          select id, subject_id, title, youtube_id, sort_order, created_at
+          select id, subject_id, title, description, youtube_id, sort_order, created_at
           from clips
           where subject_id = ${subjectId}
           order by sort_order, created_at
         `
       : await sql`
-          select id, subject_id, title, youtube_id, sort_order, created_at
+          select id, subject_id, title, description, youtube_id, sort_order, created_at
           from clips
           order by subject_id, sort_order, created_at
         `;
@@ -74,6 +75,7 @@ export async function POST(request: Request) {
   const record = body as Record<string, unknown>;
   const subjectId = typeof record.subjectId === "string" ? record.subjectId : "";
   const title = typeof record.title === "string" ? record.title.trim() : "";
+  const description = typeof record.description === "string" ? record.description.trim() : "";
   const youtubeId = typeof record.youtubeId === "string" ? record.youtubeId.trim() : "";
 
   if (!subjectIds().has(subjectId)) {
@@ -81,6 +83,9 @@ export async function POST(request: Request) {
   }
   if (!title || title.length > 200) {
     return Response.json({ error: "ใส่ชื่อคลิปก่อนฝัง" }, { status: 400, headers: noStore });
+  }
+  if (description.length > 500) {
+    return Response.json({ error: "คำอธิบายสั้นๆ ยาวเกินไป (สูงสุด 500 ตัวอักษร)" }, { status: 400, headers: noStore });
   }
   if (!isYouTubeId(youtubeId)) {
     return Response.json({ error: "รหัสคลิปไม่ถูกต้อง" }, { status: 400, headers: noStore });
@@ -100,10 +105,10 @@ export async function POST(request: Request) {
         from clips
         where subject_id = ${subjectId}
       )
-      insert into clips (subject_id, title, youtube_id, sort_order)
-      select ${subjectId}, ${title}, ${youtubeId}, sort_order
+      insert into clips (subject_id, title, description, youtube_id, sort_order)
+      select ${subjectId}, ${title}, ${description}, ${youtubeId}, sort_order
       from next_order
-      returning id, subject_id, title, youtube_id, sort_order, created_at
+      returning id, subject_id, title, description, youtube_id, sort_order, created_at
     `;
     const clip = rowToClip((rows as ClipRow[])[0]);
     return Response.json({ mode: "neon", clip }, { status: 201, headers: noStore });

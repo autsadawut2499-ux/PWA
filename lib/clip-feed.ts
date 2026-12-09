@@ -81,6 +81,7 @@ async function pullFeed() {
 export async function addSharedClip(input: {
   subjectId: string;
   title: string;
+  description?: string;
   youtubeId: string;
 }): Promise<FeedClip> {
   await loadFeed();

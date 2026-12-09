@@ -3,13 +3,7 @@
     {
       "id": "math",
       "name": "คณิตศาสตร์",
-      "clips": [
-        {
-          "id": "seed-math-placeholder",
-          "title": "ทดสอบเครื่องเล่น (PLACEHOLDER)",
-          "youtubeId": "jNQXAC9IVRw"
-        }
-      ]
+      "clips": []
     },
     {
       "id": "science",
@@ -64,16 +58,6 @@
     {
       "id": "visual-art",
       "name": "ทัศนศิลป์",
-      "clips": []
-    },
-    {
-      "id": "music",
-      "name": "ดนตรี",
-      "clips": []
-    },
-    {
-      "id": "dance",
-      "name": "นาฏศิลป์",
       "clips": []
     },
     {

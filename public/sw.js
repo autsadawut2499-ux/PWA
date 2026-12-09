@@ -1,8 +1,8 @@
 /* Static-asset cache only.
    Documents and navigations are not intercepted (network-only, no stale HTML shell).
    Cross-origin requests, including YouTube, are not intercepted. */
-const CACHE_VERSION = "clip-tiw-m2-static-v1";
-const PRECACHE = ["/icons/icon-192.png", "/icons/icon-512.png", "/manifest.json"];
+const CACHE_VERSION = "clip-tiw-m2-static-v2";
+const PRECACHE = ["/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png", "/manifest.json"];
 const STATIC_DESTINATIONS = new Set(["script", "style", "image", "font", "manifest"]);
 
 self.addEventListener("install", (event) => {

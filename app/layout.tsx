@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_Thai, Outfit } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
+import { APP_CONFIG } from "@/lib/config";
 import "./globals.css";
 
 const notoThai = Noto_Sans_Thai({
@@ -18,13 +19,13 @@ const outfit = Outfit({
 });
 
 export const metadata: Metadata = {
-  title: "Achirawarit",
-  description: "รวมคลิปติวตามรายวิชา เลือกวิชาแล้วดูคลิปบนหน้าเดียวกัน",
-  applicationName: "Achirawarit",
+  title: APP_CONFIG.name,
+  description: APP_CONFIG.description,
+  applicationName: APP_CONFIG.name,
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    title: "Achirawarit",
+    title: APP_CONFIG.name,
     statusBarStyle: "black",
   },
   icons: {
@@ -32,7 +33,7 @@ export const metadata: Metadata = {
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
-    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 

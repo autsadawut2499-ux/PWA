@@ -4,6 +4,7 @@ export type FeedClip = {
   id: string;
   subjectId: string;
   title: string;
+  description: string;
   youtubeId: string;
   sortOrder: number;
   sample: boolean;

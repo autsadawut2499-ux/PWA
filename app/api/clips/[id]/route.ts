@@ -1,8 +1,9 @@
 import { connection } from "next/server";
+import { NO_STORE_HEADERS, UUID_PATTERN } from "@/lib/config";
 import { databaseUrl, sqlClient } from "@/lib/db";
 
-const noStore = { "cache-control": "no-store" };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const noStore = NO_STORE_HEADERS;
+const UUID = UUID_PATTERN;
 
 export async function DELETE(
   _request: Request,

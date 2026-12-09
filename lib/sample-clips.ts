@@ -6,6 +6,7 @@ type StoredSample = {
   id: string;
   subjectId: string;
   title: string;
+  description: string;
   youtubeId: string;
   sortOrder: number;
 };
@@ -34,6 +35,7 @@ function readStored(): StoredSample[] {
           id: record.id,
           subjectId: record.subjectId,
           title: record.title,
+          description: typeof record.description === "string" ? record.description : "",
           youtubeId: record.youtubeId,
           sortOrder: record.sortOrder,
         },
@@ -59,6 +61,7 @@ export function readLocalSampleClips(): FeedClip[] {
 export function appendLocalSampleClip(input: {
   subjectId: string;
   title: string;
+  description?: string;
   youtubeId: string;
 }): FeedClip {
   const existing = readStored();
@@ -70,6 +73,7 @@ export function appendLocalSampleClip(input: {
     id: `sample-${crypto.randomUUID()}`,
     subjectId: input.subjectId,
     title: input.title,
+    description: input.description ?? "",
     youtubeId: input.youtubeId,
     sortOrder,
   };
