@@ -29,13 +29,13 @@ export function SubjectIcon({ id, className = "h-16 w-16" }: { id: string; class
     case "math":
       return (
         <Icon className={className}>
-          <Cell x="2" y="2" />
+          <Cell x={2} y={2} />
           <path d="M16 8 8 24h16Z" strokeDasharray="1.4 2.6" />
-          <Cell x="34" y="2" />
+          <Cell x={34} y={2} />
           <path d="M48 8v16M40 16h16" />
-          <Cell x="2" y="34" />
+          <Cell x={2} y={34} />
           <path d="M10 42l12 12M22 42 10 54" />
-          <Cell x="34" y="34" />
+          <Cell x={34} y={34} />
           <path d="M40 44h16M40 52h16" />
         </Icon>
       );
