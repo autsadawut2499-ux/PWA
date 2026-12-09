@@ -64,11 +64,6 @@ export const SUBJECT_STYLES: Record<string, SubjectStyle> = {
     icon: "text-orange-300",
     pill: "bg-orange-500/25 text-orange-100",
   },
-  civics: {
-    ring: "border-indigo-400/90 shadow-[0_0_18px_rgba(129,140,248,0.28)]",
-    icon: "text-indigo-300",
-    pill: "bg-indigo-400/20 text-indigo-100",
-  },
   health: {
     ring: "border-pink-400/90 shadow-[0_0_18px_rgba(244,114,182,0.28)]",
     icon: "text-pink-300",

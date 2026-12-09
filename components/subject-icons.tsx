@@ -113,15 +113,6 @@ export function SubjectIcon({ id, className = "h-16 w-16" }: { id: string; class
           <path d="M18 46h28M14 52h36M16 49h32" />
         </Icon>
       );
-    case "civics":
-      return (
-        <Icon className={className}>
-          <path d="M32 8v10" />
-          <path d="M14 22h36" />
-          <path d="M18 22 12 34h12L18 22ZM46 22l-6 12h12L46 22Z" />
-          <path d="M32 18v30M20 54h24" />
-        </Icon>
-      );
     case "health":
       return (
         <Icon className={className}>
