@@ -8,6 +8,7 @@ type InboxRow = {
   id: string;
   title: string;
   url: string;
+  image_url?: string | null;
   created_at: string | Date;
 };
 
@@ -24,6 +25,97 @@ function normalizeUrl(raw: string): string | null {
   }
 }
 
+function decodeHtml(value: string): string {
+  return value
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .trim();
+}
+
+function extractMeta(html: string, keys: string[]): string | null {
+  for (const key of keys) {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const patterns = [
+      new RegExp(
+        `<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["']`,
+        "i",
+      ),
+      new RegExp(
+        `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["']`,
+        "i",
+      ),
+    ];
+    for (const pattern of patterns) {
+      const match = html.match(pattern);
+      if (match?.[1]) {
+        const cleaned = decodeHtml(match[1]);
+        if (cleaned) return cleaned;
+      }
+    }
+  }
+  return null;
+}
+
+function extractTitleTag(html: string): string | null {
+  const match = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  if (!match?.[1]) return null;
+  const cleaned = decodeHtml(match[1].replace(/\s+/g, " "));
+  return cleaned || null;
+}
+
+async function fetchOpenGraph(targetUrl: string): Promise<{ title: string; imageUrl: string }> {
+  const fallbackHost = new URL(targetUrl).hostname.replace(/^www\./i, "");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const response = await fetch(targetUrl, {
+      signal: controller.signal,
+      redirect: "follow",
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (compatible; Achirawarit9Bot/1.0; +https://achirawarit9.vercel.app)",
+        accept: "text/html,application/xhtml+xml",
+      },
+    });
+    if (!response.ok) {
+      return { title: fallbackHost, imageUrl: "" };
+    }
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
+      return { title: fallbackHost, imageUrl: "" };
+    }
+    const html = (await response.text()).slice(0, 100_000);
+    const ogTitle =
+      extractMeta(html, ["og:title", "twitter:title"]) ?? extractTitleTag(html) ?? fallbackHost;
+    const rawImage = extractMeta(html, ["og:image", "og:image:secure_url", "twitter:image"]);
+
+    let imageUrl = "";
+    if (rawImage) {
+      try {
+        const resolved = new URL(rawImage, targetUrl);
+        if (resolved.protocol === "http:" || resolved.protocol === "https:") {
+          imageUrl = resolved.toString();
+        }
+      } catch {
+        imageUrl = "";
+      }
+    }
+
+    return {
+      title: ogTitle.slice(0, 200),
+      imageUrl: imageUrl.slice(0, 2000),
+    };
+  } catch {
+    return { title: fallbackHost, imageUrl: "" };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function GET() {
   await connection();
   if (!databaseUrl()) {
@@ -36,7 +128,7 @@ export async function GET() {
       return Response.json({ mode: "sample", links: [] }, { headers: noStore });
     }
     const rows = await sql`
-      select id, title, url, created_at
+      select id, title, url, image_url, created_at
       from inbox_links
       order by created_at desc
     `;
@@ -44,11 +136,12 @@ export async function GET() {
       id: row.id,
       title: row.title,
       url: row.url,
+      imageUrl: row.image_url ?? "",
     }));
     return Response.json({ mode: "neon", links }, { headers: noStore });
   } catch {
     return Response.json(
-      { error: "ยังอ่านรายการ Inbox ไม่ได้ ตรวจว่าได้รัน db/migrations/003_inbox_links.sql แล้ว" },
+      { error: "ยังอ่านรายการ Inbox ไม่ได้ ตรวจว่าได้รัน db/migrations/004_inbox_image.sql แล้ว" },
       { status: 500, headers: noStore },
     );
   }
@@ -75,16 +168,17 @@ export async function POST(request: Request) {
   }
 
   const record = body as Record<string, unknown>;
-  const title = typeof record.title === "string" ? record.title.trim() : "";
+  const customTitle = typeof record.title === "string" ? record.title.trim() : "";
   const rawUrl = typeof record.url === "string" ? record.url : "";
   const url = normalizeUrl(rawUrl);
 
-  if (!title || title.length > 200) {
-    return Response.json({ error: "ใส่ชื่อลิงก์ก่อนกดตกลง" }, { status: 400, headers: noStore });
-  }
   if (!url) {
-    return Response.json({ error: "ลิงก์ไม่ถูกต้อง กรุณาวางลิงก์อีกครั้ง" }, { status: 400, headers: noStore });
+    return Response.json({ error: "ลิงก์ไม่ถูกต้อง กรุณาวาง URL อีกครั้ง" }, { status: 400, headers: noStore });
   }
+
+  const og = await fetchOpenGraph(url);
+  const finalTitle = (customTitle || og.title).slice(0, 200);
+  const imageUrl = og.imageUrl;
 
   try {
     const sql = sqlClient();
@@ -95,13 +189,21 @@ export async function POST(request: Request) {
       );
     }
     const rows = await sql`
-      insert into inbox_links (title, url)
-      values (${title}, ${url})
-      returning id, title, url, created_at
+      insert into inbox_links (title, url, image_url)
+      values (${finalTitle}, ${url}, ${imageUrl})
+      returning id, title, url, image_url, created_at
     `;
     const row = (rows as InboxRow[])[0];
     return Response.json(
-      { mode: "neon", link: { id: row.id, title: row.title, url: row.url } },
+      {
+        mode: "neon",
+        link: {
+          id: row.id,
+          title: row.title,
+          url: row.url,
+          imageUrl: row.image_url ?? "",
+        },
+      },
       { status: 201, headers: noStore },
     );
   } catch {

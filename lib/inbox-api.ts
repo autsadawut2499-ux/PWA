@@ -4,6 +4,7 @@ export type InboxLink = {
   id: string;
   title: string;
   url: string;
+  imageUrl: string;
 };
 
 export async function fetchInboxLinks(): Promise<InboxLink[]> {
@@ -14,8 +15,8 @@ export async function fetchInboxLinks(): Promise<InboxLink[]> {
 }
 
 export async function createInboxLink(input: {
-  title: string;
   url: string;
+  title?: string;
 }): Promise<InboxLink> {
   const response = await fetch("/api/inbox", {
     method: "POST",
