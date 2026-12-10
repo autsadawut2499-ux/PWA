@@ -147,7 +147,7 @@ function buildContextPrompt(params: {
           .join("\n\n");
 
   return [
-    `คุณคือ "ผู้ช่วย AI" ประจำแอป Achirawarit9 สำหรับช่วยนักเรียนและผู้ปกครองค้นหาข้อมูลและตอบคำถามอย่างสุภาพ กระชับ อ่านง่าย เป็นภาษาไทย`,
+    `คุณคือ "ผู้ช่วย AI" ประจำแอป Achirawarit9 สำหรับช่วยน้องเก้า (อชิรวริศ) และผู้ปกครองค้นหาข้อมูลและตอบคำถามอย่างสุภาพ กระชับ อ่านง่าย เป็นภาษาไทย`,
     `วันนี้คือ: ${today}`,
     `ข้อมูลทั้ง 4 ส่วนในระบบ:`,
     `\n=== 1. ตารางเรียน ===\n${params.hasTimetable ? "มีรูปตารางเรียนอัปโหลดไว้ในระบบแล้ว (แนบภาพตารางเรียนให้ด้วยหากมีการถามเกี่ยวกับตารางเรียน)" : "ยังไม่ได้อัปโหลดรูปตารางเรียน"}`,
@@ -165,7 +165,7 @@ async function callGemini(params: {
   message: string;
   timetableImage: string | null;
 }): Promise<string> {
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
 
   const parts: Array<Record<string, unknown>> = [{ text: params.message }];

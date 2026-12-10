@@ -60,7 +60,6 @@ function standaloneServerSnapshot() {
 export function Hub({ subjects }: { subjects: Subject[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<AppTab>("profile");
-  const [profileDetailOpen, setProfileDetailOpen] = useState(false);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
@@ -292,7 +291,7 @@ export function Hub({ subjects }: { subjects: Subject[] }) {
 
   return (
     <div className="min-h-dvh w-full sm:flex sm:items-center sm:justify-center sm:px-4 sm:py-5">
-      <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col sm:h-[min(852px,calc(100dvh-2.5rem))] sm:min-h-0 sm:w-[393px] sm:max-w-none sm:overflow-hidden sm:rounded-[3rem] sm:border-[10px] sm:border-[#182235] sm:bg-[#07111f] sm:shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_0_1px_rgba(255,255,255,0.12)]">
+      <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col sm:h-[min(852px,calc(100dvh-2.5rem))] sm:min-h-0 sm:w-[393px] sm:max-w-none sm:overflow-hidden sm:rounded-[3rem] sm:border-[10px] sm:border-[#182235] sm:bg-[#07111f] sm:shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_0_1px_rgba(255,255,255,0.12)]">
         <div
           className="hidden shrink-0 items-center justify-center bg-[#07111f] pb-1 pt-2.5 sm:flex"
           aria-hidden="true"
@@ -406,7 +405,6 @@ export function Hub({ subjects }: { subjects: Subject[] }) {
                     adminOpen={adminOpen}
                     onToggleAdmin={toggleAdmin}
                     adminPanel={adminPanelNode}
-                    onDetailChange={setProfileDetailOpen}
                   />
                 ) : null}
               </main>
@@ -414,7 +412,7 @@ export function Hub({ subjects }: { subjects: Subject[] }) {
           )}
         </div>
 
-        {tab === "profile" && profileDetailOpen && !selected ? <AiChatDock /> : null}
+        {tab === "profile" && !selected ? <AiChatDock /> : null}
 
         {!selected ? (
           <TabBar

@@ -15,6 +15,13 @@ type ChatMessage = {
   sources?: string[];
 };
 
+const QUICK_PROMPTS = [
+  "มีงานอะไรต้องส่งเร็วๆ นี้",
+  "สรุปบันทึกส่วนตัวให้หน่อย",
+  "มีไฟล์อะไรในที่เก็บเอกสารบ้าง",
+  "เช็กตารางเรียนให้หน่อย",
+];
+
 export function AiChatDock() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -30,9 +37,8 @@ export function AiChatDock() {
     }
   }, [messages, loading, open]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const clean = input.trim();
+  async function sendQuestion(text: string) {
+    const clean = text.trim();
     if (!clean || loading) return;
 
     const userMsg: ChatMessage = {
@@ -98,26 +104,60 @@ export function AiChatDock() {
     }
   }
 
-  return (
-    <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md px-3 sm:static sm:z-auto sm:max-w-none sm:shrink-0 sm:px-3 sm:pb-2 sm:pt-1">
-      <div className="overflow-hidden rounded-t-2xl border border-b-0 border-cyan-400/35 bg-[#0b152a]/95 shadow-[0_-8px_24px_rgba(0,0,0,0.4)] backdrop-blur">
-        {open && (messages.length > 0 || loading || error) ? (
-          <div className="max-h-64 overflow-y-auto border-b border-white/10 px-3 py-2.5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-cyan-200">
-                ผู้ช่วย AI (ค้นหาครบ 4 ส่วน)
-              </span>
-              <button
-                type="button"
-                aria-label="ย่อหน้าต่างแชท AI"
-                className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] font-semibold text-slate-300"
-                onClick={() => setOpen(false)}
-              >
-                ย่อ
-              </button>
-            </div>
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void sendQuestion(input);
+  }
 
-            <div className="flex flex-col gap-2">
+  if (open) {
+    return (
+      <section
+        aria-label="แชทผู้ช่วย AI"
+        className="fixed inset-x-0 top-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 flex w-full flex-col bg-[#07111f] sm:absolute sm:inset-x-0 sm:top-0 sm:bottom-[64px]"
+      >
+        {/* Full-screen Chat Header */}
+        <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#0b152a] px-4 py-3">
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-bold text-white">ผู้ช่วย AI</h2>
+            <p className="truncate text-[11px] text-cyan-300">
+              ค้นหาครบ 4 ส่วน: ตารางเรียน · ส่งงาน · บันทึก · เอกสาร R2
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="ย่อหน้าต่างแชท AI"
+            className="shrink-0 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200"
+            onClick={() => setOpen(false)}
+          >
+            ย่อลง
+          </button>
+        </div>
+
+        {/* Full-Height Messages Area */}
+        <div className="flex-1 overflow-y-auto px-4 py-4">
+          {messages.length === 0 ? (
+            <div className="flex flex-col gap-3">
+              <div className="rounded-2xl border border-white/10 bg-[#0c1830] p-4 text-sm leading-relaxed text-slate-200">
+                สวัสดีครับ! ถามข้อมูลจากทั้ง 4 ส่วนได้เลย ทั้ง <strong>ตารางเรียน</strong>,{" "}
+                <strong>บันทึกส่งงาน</strong>, <strong>บันทึกส่วนตัว</strong> และ{" "}
+                <strong>ที่เก็บเอกสาร (Neon + Cloudflare R2)</strong>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {QUICK_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    disabled={loading}
+                    className="rounded-full border border-cyan-400/35 bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-cyan-200"
+                    onClick={() => void sendQuestion(prompt)}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
               {messages.map((msg) => (
                 <div
                   key={msg.id}
@@ -126,10 +166,10 @@ export function AiChatDock() {
                   }`}
                 >
                   <div
-                    className={`max-w-[92%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-xs leading-relaxed ${
+                    className={`max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                       msg.role === "user"
                         ? "bg-gradient-to-r from-cyan-500 to-sky-500 font-medium text-[#041018]"
-                        : "border border-white/10 bg-[#07111f] text-slate-100"
+                        : "border border-white/10 bg-[#0c1830] text-slate-100"
                     }`}
                   >
                     {msg.content}
@@ -160,20 +200,46 @@ export function AiChatDock() {
               ) : null}
               <div ref={bottomRef} />
             </div>
-          </div>
-        ) : null}
+          )}
+        </div>
 
-        <form className="flex items-center gap-2 px-2.5 py-2" onSubmit={handleSubmit}>
-          {messages.length > 0 && !open ? (
-            <button
-              type="button"
-              aria-label="เปิดประวัติแชท AI"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-cyan-400/35 bg-cyan-400/10 text-xs font-bold text-cyan-200"
-              onClick={() => setOpen(true)}
-            >
-              AI
-            </button>
-          ) : null}
+        {/* Full-Width Bottom Input Bar */}
+        <form
+          className="flex shrink-0 items-center gap-2 border-t border-cyan-400/30 bg-[#0b152a] px-3 py-2.5"
+          onSubmit={handleSubmit}
+        >
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="ถาม AI (ตารางเรียน, งาน, บันทึก, เอกสาร)..."
+            className="min-h-10 min-w-0 flex-1 rounded-full border border-white/15 bg-[#07111f] px-4 text-sm text-white placeholder:text-slate-400"
+            autoComplete="off"
+            disabled={loading}
+          />
+          <button
+            type="submit"
+            disabled={loading || !input.trim()}
+            className="min-h-10 shrink-0 rounded-full bg-gradient-to-r from-cyan-500 to-sky-500 px-5 text-sm font-semibold text-[#041018] disabled:opacity-50"
+          >
+            ส่ง
+          </button>
+        </form>
+      </section>
+    );
+  }
+
+  return (
+    <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 w-full sm:static sm:z-auto sm:w-full sm:shrink-0">
+      <div className="w-full border-t border-cyan-400/35 bg-[#0b152a]/95 shadow-[0_-6px_20px_rgba(0,0,0,0.35)] backdrop-blur">
+        <form className="flex w-full items-center gap-2 px-3 py-2" onSubmit={handleSubmit}>
+          <button
+            type="button"
+            aria-label="ขยายแชท AI เต็มหน้าจอ"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-cyan-400/40 bg-cyan-400/15 text-xs font-bold text-cyan-200"
+            onClick={() => setOpen(true)}
+          >
+            AI
+          </button>
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
