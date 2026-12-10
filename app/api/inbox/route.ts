@@ -149,6 +149,23 @@ export async function GET() {
   }
 }
 
+function normalizeImageUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed) && trimmed.length <= 500_000) {
+    return trimmed;
+  }
+  if (trimmed.length > 2000) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {}
+  return null;
+}
+
 export async function POST(request: Request) {
   await connection();
   if (!databaseUrl()) {
@@ -174,6 +191,7 @@ export async function POST(request: Request) {
   const description = typeof record.description === "string" ? record.description.trim() : "";
   const rawUrl = typeof record.url === "string" ? record.url : "";
   const url = normalizeUrl(rawUrl);
+  const customImage = normalizeImageUrl(record.imageUrl);
 
   if (!url) {
     return Response.json({ error: "ลิงก์ไม่ถูกต้อง กรุณาวาง URL อีกครั้ง" }, { status: 400, headers: noStore });
@@ -184,10 +202,16 @@ export async function POST(request: Request) {
       { status: 400, headers: noStore },
     );
   }
+  if (record.imageUrl !== undefined && customImage === null) {
+    return Response.json(
+      { error: "รูปภาพไม่ถูกต้องหรือมีขนาดใหญ่เกินไป" },
+      { status: 400, headers: noStore },
+    );
+  }
 
   const og = await fetchOpenGraph(url);
   const finalTitle = (customTitle || og.title).slice(0, 200);
-  const imageUrl = og.imageUrl;
+  const imageUrl = customImage || og.imageUrl;
 
   try {
     const sql = sqlClient();

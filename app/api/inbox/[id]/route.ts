@@ -27,6 +27,23 @@ function normalizeUrl(raw: string): string | null {
   }
 }
 
+function normalizeImageUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed) && trimmed.length <= 500_000) {
+    return trimmed;
+  }
+  if (trimmed.length > 2000) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {}
+  return null;
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -60,6 +77,8 @@ export async function PATCH(
   const description = typeof record.description === "string" ? record.description.trim() : "";
   const rawUrl = typeof record.url === "string" ? record.url : "";
   const url = normalizeUrl(rawUrl);
+  const hasImageField = Object.prototype.hasOwnProperty.call(record, "imageUrl");
+  const nextImage = hasImageField ? normalizeImageUrl(record.imageUrl) : null;
 
   if (!title || title.length > 200) {
     return Response.json({ error: "ใส่ชื่อเรื่องก่อนบันทึก" }, { status: 400, headers: noStore });
@@ -73,6 +92,12 @@ export async function PATCH(
   if (!url) {
     return Response.json({ error: "ลิงก์ไม่ถูกต้อง กรุณาวาง URL อีกครั้ง" }, { status: 400, headers: noStore });
   }
+  if (hasImageField && nextImage === null) {
+    return Response.json(
+      { error: "รูปภาพไม่ถูกต้องหรือมีขนาดใหญ่เกินไป" },
+      { status: 400, headers: noStore },
+    );
+  }
 
   try {
     const sql = sqlClient();
@@ -82,14 +107,24 @@ export async function PATCH(
         { status: 503, headers: noStore },
       );
     }
-    const rows = await sql`
-      update inbox_links
-      set title = ${title},
-          description = ${description},
-          url = ${url}
-      where id = ${id}::uuid
-      returning id, title, description, url, image_url, created_at
-    `;
+    const rows = hasImageField
+      ? await sql`
+          update inbox_links
+          set title = ${title},
+              description = ${description},
+              url = ${url},
+              image_url = ${nextImage ?? ""}
+          where id = ${id}::uuid
+          returning id, title, description, url, image_url, created_at
+        `
+      : await sql`
+          update inbox_links
+          set title = ${title},
+              description = ${description},
+              url = ${url}
+          where id = ${id}::uuid
+          returning id, title, description, url, image_url, created_at
+        `;
     const row = (rows as InboxRow[])[0];
     if (!row) {
       return Response.json({ error: "ไม่พบลิงก์" }, { status: 404, headers: noStore });

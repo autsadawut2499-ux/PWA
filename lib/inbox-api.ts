@@ -19,6 +19,7 @@ export async function createInboxLink(input: {
   url: string;
   description?: string;
   title?: string;
+  imageUrl?: string;
 }): Promise<InboxLink> {
   const response = await fetch("/api/inbox", {
     method: "POST",
@@ -34,7 +35,7 @@ export async function createInboxLink(input: {
 
 export async function updateInboxLink(
   id: string,
-  input: { title: string; description: string; url: string },
+  input: { title: string; description: string; url: string; imageUrl?: string },
 ): Promise<InboxLink> {
   const response = await fetch(`/api/inbox/${encodeURIComponent(id)}`, {
     method: "PATCH",

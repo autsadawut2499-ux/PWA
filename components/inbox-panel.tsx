@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   createInboxLink,
   deleteInboxLink,
@@ -22,11 +22,42 @@ function getInitial(title: string, url: string): string {
   return source.charAt(0).toUpperCase() || "L";
 }
 
+function compressImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("อ่านไฟล์รูปไม่สำเร็จ"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("ไฟล์รูปภาพไม่ถูกต้อง"));
+      img.onload = () => {
+        const maxWidth = 640;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("ประมวลผลรูปไม่สำเร็จ"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function InboxPanel() {
   const [links, setLinks] = useState<InboxLink[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -35,6 +66,7 @@ export function InboxPanel() {
   const [editTitle, setEditTitle] = useState("");
   const [editUrl, setEditUrl] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editImageUrl, setEditImageUrl] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
 
@@ -50,6 +82,26 @@ export function InboxPanel() {
     };
   }, []);
 
+  async function handleFileSelect(
+    event: ChangeEvent<HTMLInputElement>,
+    onResult: (dataUrl: string) => void,
+    onError: (msg: string) => void,
+  ) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      onError("กรุณาเลือกไฟล์รูปภาพเท่านั้น");
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file);
+      onResult(compressed);
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : "อัปโหลดรูปไม่สำเร็จ");
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedUrl = url.trim();
@@ -63,11 +115,15 @@ export function InboxPanel() {
     try {
       const link = await createInboxLink({
         url: trimmedUrl,
+        title: title.trim() || undefined,
         description: description.trim(),
+        imageUrl: imageUrl.trim() || undefined,
       });
       setLinks((current) => [link, ...current]);
       setUrl("");
+      setTitle("");
       setDescription("");
+      setImageUrl("");
       setFormOpen(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "บันทึกลิงก์ไม่สำเร็จ");
@@ -82,6 +138,7 @@ export function InboxPanel() {
     setEditTitle(item.title);
     setEditUrl(item.url);
     setEditDescription(item.description);
+    setEditImageUrl(item.imageUrl);
     setEditError(null);
   }
 
@@ -112,10 +169,17 @@ export function InboxPanel() {
         title: trimmedTitle,
         description: editDescription.trim(),
         url: trimmedUrl,
+        imageUrl: editImageUrl.trim(),
       });
       setLinks((current) =>
         current.map((entry) => (entry.id === updated.id ? updated : entry)),
       );
+      setBrokenImages((current) => {
+        if (!current[updated.id]) return current;
+        const next = { ...current };
+        delete next[updated.id];
+        return next;
+      });
       setEditingItem(null);
     } catch (err: unknown) {
       setEditError(err instanceof Error ? err.message : "แก้ไขลิงก์ไม่สำเร็จ");
@@ -176,6 +240,41 @@ export function InboxPanel() {
               placeholder="คำอธิบายสั้นๆ (ไม่บังคับ)"
               autoComplete="off"
             />
+            <input
+              id="inbox-title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={200}
+              className="min-h-11 rounded-2xl border border-white/10 bg-[#07111f] px-3 text-sm font-medium text-white"
+              placeholder="ชื่อเรื่องเอง (เว้นว่างเพื่อดึงจากเว็บอัตโนมัติ)"
+              autoComplete="off"
+            />
+            <div className="flex items-center gap-2">
+              <label className="flex min-h-10 flex-1 cursor-pointer items-center justify-center rounded-2xl border border-dashed border-cyan-400/40 bg-[#07111f] px-3 text-xs font-semibold text-cyan-200">
+                {imageUrl ? "เปลี่ยนรูปหน้าปก" : "อัปโหลดรูปหน้าปก (ไม่บังคับ)"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(event) => void handleFileSelect(event, setImageUrl, setError)}
+                />
+              </label>
+              {imageUrl ? (
+                <button
+                  type="button"
+                  className="min-h-10 rounded-2xl border border-white/15 px-3 text-xs font-semibold text-rose-300"
+                  onClick={() => setImageUrl("")}
+                >
+                  ลบรูป
+                </button>
+              ) : null}
+            </div>
+            {imageUrl ? (
+              <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#07111f]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={imageUrl} alt="ตัวอย่างรูปปก" className="aspect-[16/10] w-full object-cover" />
+              </div>
+            ) : null}
             {error ? (
               <p role="alert" className="text-xs font-semibold text-warn">
                 {error}
@@ -220,6 +319,32 @@ export function InboxPanel() {
             placeholder="คำอธิบายสั้นๆ"
             autoComplete="off"
           />
+          <div className="flex items-center gap-2">
+            <label className="flex min-h-10 flex-1 cursor-pointer items-center justify-center rounded-2xl border border-dashed border-cyan-400/40 bg-[#07111f] px-3 text-xs font-semibold text-cyan-200">
+              {editImageUrl ? "เปลี่ยนรูปหน้าปก" : "เพิ่มรูปหน้าปก"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(event) => void handleFileSelect(event, setEditImageUrl, setEditError)}
+              />
+            </label>
+            {editImageUrl ? (
+              <button
+                type="button"
+                className="min-h-10 rounded-2xl border border-white/15 px-3 text-xs font-semibold text-rose-300"
+                onClick={() => setEditImageUrl("")}
+              >
+                ลบรูปปก
+              </button>
+            ) : null}
+          </div>
+          {editImageUrl ? (
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#07111f]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={editImageUrl} alt="ตัวอย่างรูปปก" className="aspect-[16/10] w-full object-cover" />
+            </div>
+          ) : null}
           {editError ? (
             <p role="alert" className="text-xs font-semibold text-warn">
               {editError}
