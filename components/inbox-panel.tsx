@@ -5,6 +5,7 @@ import {
   createInboxLink,
   deleteInboxLink,
   fetchInboxLinks,
+  updateInboxLink,
   type InboxLink,
 } from "@/lib/inbox-api";
 
@@ -25,9 +26,17 @@ export function InboxPanel() {
   const [links, setLinks] = useState<InboxLink[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [url, setUrl] = useState("");
+  const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  const [editingItem, setEditingItem] = useState<InboxLink | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editUrl, setEditUrl] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -52,14 +61,66 @@ export function InboxPanel() {
     setSaving(true);
     setError(null);
     try {
-      const link = await createInboxLink({ url: trimmedUrl });
+      const link = await createInboxLink({
+        url: trimmedUrl,
+        description: description.trim(),
+      });
       setLinks((current) => [link, ...current]);
       setUrl("");
+      setDescription("");
       setFormOpen(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "บันทึกลิงก์ไม่สำเร็จ");
     } finally {
       setSaving(false);
+    }
+  }
+
+  function startEdit(item: InboxLink) {
+    setFormOpen(false);
+    setEditingItem(item);
+    setEditTitle(item.title);
+    setEditUrl(item.url);
+    setEditDescription(item.description);
+    setEditError(null);
+  }
+
+  function cancelEdit() {
+    setEditingItem(null);
+    setEditError(null);
+  }
+
+  async function handleUpdate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingItem) return;
+
+    const trimmedTitle = editTitle.trim();
+    const trimmedUrl = editUrl.trim();
+    if (!trimmedTitle) {
+      setEditError("ใส่ชื่อเรื่องก่อนบันทึก");
+      return;
+    }
+    if (!trimmedUrl) {
+      setEditError("กรุณาวาง URL");
+      return;
+    }
+
+    setUpdating(true);
+    setEditError(null);
+    try {
+      const updated = await updateInboxLink(editingItem.id, {
+        title: trimmedTitle,
+        description: editDescription.trim(),
+        url: trimmedUrl,
+      });
+      setLinks((current) =>
+        current.map((entry) => (entry.id === updated.id ? updated : entry)),
+      );
+      setEditingItem(null);
+    } catch (err: unknown) {
+      setEditError(err instanceof Error ? err.message : "แก้ไขลิงก์ไม่สำเร็จ");
+    } finally {
+      setUpdating(false);
     }
   }
 
@@ -69,6 +130,7 @@ export function InboxPanel() {
     try {
       await deleteInboxLink(item.id);
       setLinks((current) => current.filter((entry) => entry.id !== item.id));
+      if (editingItem?.id === item.id) setEditingItem(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "ลบลิงก์ไม่สำเร็จ");
     }
@@ -83,6 +145,7 @@ export function InboxPanel() {
           aria-label="เพิ่มลิงก์"
           aria-expanded={formOpen}
           onClick={() => {
+            setEditingItem(null);
             setError(null);
             setFormOpen((open) => !open);
           }}
@@ -100,9 +163,18 @@ export function InboxPanel() {
               value={url}
               onChange={(event) => setUrl(event.target.value)}
               className="min-h-11 rounded-2xl border border-white/10 bg-[#07111f] px-3 text-sm font-medium text-white"
-              placeholder="https://..."
+              placeholder="วางลิงก์ (URL) เช่น https://..."
               autoComplete="off"
               autoFocus
+            />
+            <input
+              id="inbox-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              maxLength={300}
+              className="min-h-11 rounded-2xl border border-white/10 bg-[#07111f] px-3 text-sm font-medium text-white"
+              placeholder="คำอธิบายสั้นๆ (ไม่บังคับ)"
+              autoComplete="off"
             />
             {error ? (
               <p role="alert" className="text-xs font-semibold text-warn">
@@ -120,6 +192,58 @@ export function InboxPanel() {
         ) : null}
       </div>
 
+      {editingItem ? (
+        <form
+          className="mt-3 flex flex-col gap-2.5 rounded-3xl border border-cyan-400/40 bg-[#0c1830] p-4"
+          onSubmit={(event) => void handleUpdate(event)}
+        >
+          <p className="text-xs font-semibold text-cyan-200">แก้ไขลิงก์</p>
+          <input
+            value={editUrl}
+            onChange={(event) => setEditUrl(event.target.value)}
+            className="min-h-11 rounded-2xl border border-white/10 bg-[#07111f] px-3 text-sm font-medium text-white"
+            placeholder="URL"
+            autoComplete="off"
+          />
+          <input
+            value={editTitle}
+            onChange={(event) => setEditTitle(event.target.value)}
+            className="min-h-11 rounded-2xl border border-white/10 bg-[#07111f] px-3 text-sm font-medium text-white"
+            placeholder="ชื่อเรื่อง"
+            autoComplete="off"
+          />
+          <input
+            value={editDescription}
+            onChange={(event) => setEditDescription(event.target.value)}
+            maxLength={300}
+            className="min-h-11 rounded-2xl border border-white/10 bg-[#07111f] px-3 text-sm font-medium text-white"
+            placeholder="คำอธิบายสั้นๆ"
+            autoComplete="off"
+          />
+          {editError ? (
+            <p role="alert" className="text-xs font-semibold text-warn">
+              {editError}
+            </p>
+          ) : null}
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={updating}
+              className="min-h-11 flex-1 rounded-full bg-gradient-to-r from-cyan-500 to-sky-500 text-sm font-semibold text-[#041018] disabled:opacity-60"
+            >
+              {updating ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full border border-white/15 px-4 text-sm font-semibold text-slate-300"
+              onClick={cancelEdit}
+            >
+              ยกเลิก
+            </button>
+          </div>
+        </form>
+      ) : null}
+
       {links.length > 0 ? (
         <ul className="mt-3 grid grid-cols-2 gap-3 pb-4">
           {links.map((item) => {
@@ -128,16 +252,26 @@ export function InboxPanel() {
             return (
               <li
                 key={item.id}
-                className="relative flex min-h-44 flex-col overflow-hidden rounded-3xl border border-cyan-400/45 bg-[#0c1830] shadow-[0_0_16px_rgba(34,211,238,0.16)] transition-transform active:scale-[0.98]"
+                className="relative flex min-h-48 flex-col overflow-hidden rounded-3xl border border-cyan-400/45 bg-[#0c1830] shadow-[0_0_16px_rgba(34,211,238,0.16)] transition-transform active:scale-[0.98]"
               >
-                <button
-                  type="button"
-                  className="absolute right-2 top-2 z-10 grid h-7 w-7 place-items-center rounded-full bg-[#07111f]/80 text-xs font-bold text-slate-300 backdrop-blur hover:text-rose-300"
-                  aria-label={`ลบ ${item.title}`}
-                  onClick={() => void handleDelete(item)}
-                >
-                  ×
-                </button>
+                <div className="absolute right-2 top-2 z-10 flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="grid h-7 w-7 place-items-center rounded-full bg-[#07111f]/80 text-xs font-bold text-cyan-300 backdrop-blur hover:text-white"
+                    aria-label={`แก้ไข ${item.title}`}
+                    onClick={() => startEdit(item)}
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    className="grid h-7 w-7 place-items-center rounded-full bg-[#07111f]/80 text-xs font-bold text-slate-300 backdrop-blur hover:text-rose-300"
+                    aria-label={`ลบ ${item.title}`}
+                    onClick={() => void handleDelete(item)}
+                  >
+                    ×
+                  </button>
+                </div>
                 <a
                   href={item.url}
                   target="_blank"
@@ -163,9 +297,16 @@ export function InboxPanel() {
                     )}
                   </div>
                   <div className="flex flex-1 flex-col justify-between p-3">
-                    <p className="line-clamp-2 text-xs font-semibold leading-snug text-white">
-                      {item.title}
-                    </p>
+                    <div>
+                      <p className="line-clamp-2 text-xs font-semibold leading-snug text-white">
+                        {item.title}
+                      </p>
+                      {item.description ? (
+                        <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-slate-300/90">
+                          {item.description}
+                        </p>
+                      ) : null}
+                    </div>
                     <p className="mt-1.5 truncate text-[10px] text-cyan-300/75">{domain}</p>
                   </div>
                 </a>

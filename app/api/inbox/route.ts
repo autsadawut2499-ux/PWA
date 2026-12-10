@@ -7,6 +7,7 @@ const noStore = NO_STORE_HEADERS;
 type InboxRow = {
   id: string;
   title: string;
+  description?: string | null;
   url: string;
   image_url?: string | null;
   created_at: string | Date;
@@ -128,13 +129,14 @@ export async function GET() {
       return Response.json({ mode: "sample", links: [] }, { headers: noStore });
     }
     const rows = await sql`
-      select id, title, url, image_url, created_at
+      select id, title, description, url, image_url, created_at
       from inbox_links
       order by created_at desc
     `;
     const links = (rows as InboxRow[]).map((row) => ({
       id: row.id,
       title: row.title,
+      description: row.description ?? "",
       url: row.url,
       imageUrl: row.image_url ?? "",
     }));
@@ -169,11 +171,18 @@ export async function POST(request: Request) {
 
   const record = body as Record<string, unknown>;
   const customTitle = typeof record.title === "string" ? record.title.trim() : "";
+  const description = typeof record.description === "string" ? record.description.trim() : "";
   const rawUrl = typeof record.url === "string" ? record.url : "";
   const url = normalizeUrl(rawUrl);
 
   if (!url) {
     return Response.json({ error: "ลิงก์ไม่ถูกต้อง กรุณาวาง URL อีกครั้ง" }, { status: 400, headers: noStore });
+  }
+  if (description.length > 300) {
+    return Response.json(
+      { error: "คำอธิบายสั้นๆ ยาวเกินไป (สูงสุด 300 ตัวอักษร)" },
+      { status: 400, headers: noStore },
+    );
   }
 
   const og = await fetchOpenGraph(url);
@@ -189,9 +198,9 @@ export async function POST(request: Request) {
       );
     }
     const rows = await sql`
-      insert into inbox_links (title, url, image_url)
-      values (${finalTitle}, ${url}, ${imageUrl})
-      returning id, title, url, image_url, created_at
+      insert into inbox_links (title, description, url, image_url)
+      values (${finalTitle}, ${description}, ${url}, ${imageUrl})
+      returning id, title, description, url, image_url, created_at
     `;
     const row = (rows as InboxRow[])[0];
     return Response.json(
@@ -200,6 +209,7 @@ export async function POST(request: Request) {
         link: {
           id: row.id,
           title: row.title,
+          description: row.description ?? "",
           url: row.url,
           imageUrl: row.image_url ?? "",
         },

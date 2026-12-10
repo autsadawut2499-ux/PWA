@@ -3,6 +3,7 @@
 export type InboxLink = {
   id: string;
   title: string;
+  description: string;
   url: string;
   imageUrl: string;
 };
@@ -16,6 +17,7 @@ export async function fetchInboxLinks(): Promise<InboxLink[]> {
 
 export async function createInboxLink(input: {
   url: string;
+  description?: string;
   title?: string;
 }): Promise<InboxLink> {
   const response = await fetch("/api/inbox", {
@@ -26,6 +28,22 @@ export async function createInboxLink(input: {
   const data = (await response.json()) as { link?: InboxLink; error?: string };
   if (!response.ok || !data.link) {
     throw new Error(data.error || "บันทึกลิงก์ไม่สำเร็จ");
+  }
+  return data.link;
+}
+
+export async function updateInboxLink(
+  id: string,
+  input: { title: string; description: string; url: string },
+): Promise<InboxLink> {
+  const response = await fetch(`/api/inbox/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const data = (await response.json()) as { link?: InboxLink; error?: string };
+  if (!response.ok || !data.link) {
+    throw new Error(data.error || "แก้ไขลิงก์ไม่สำเร็จ");
   }
   return data.link;
 }
