@@ -123,9 +123,13 @@ export function SubjectIcon({ id, className = "h-16 w-16" }: { id: string; class
     case "pe":
       return (
         <Icon className={className}>
-          <circle cx="42" cy="12" r="4" />
-          <path d="M16 32h12l8-10 8 4" />
-          <path d="M28 32 20 52M36 32l12 8 4 14" />
+          <path d="M32 10v8" />
+          <circle cx="32" cy="8" r="2.2" fill="currentColor" stroke="none" />
+          <rect x="14" y="18" width="36" height="30" rx="8" />
+          <path d="M8 30h6M50 30h6M8 38h6M50 38h6" />
+          <circle cx="25" cy="31" r="2.8" fill="currentColor" stroke="none" />
+          <circle cx="39" cy="31" r="2.8" fill="currentColor" stroke="none" />
+          <path d="M25 41h14" />
         </Icon>
       );
     case "visual-art":
