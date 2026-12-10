@@ -8,11 +8,21 @@ import {
 } from "@/lib/homework-store";
 import { loadPersonalNotes } from "@/lib/personal-notes-store";
 
+type ChatLinkItem = {
+  title: string;
+  folderPath: string;
+  pageLabel: string;
+  r2Key?: string;
+  viewUrl: string;
+  downloadUrl?: string;
+};
+
 type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
   sources?: string[];
+  links?: ChatLinkItem[];
 };
 
 const QUICK_PROMPTS = [
@@ -82,6 +92,7 @@ export function AiChatDock() {
       const data = (await res.json()) as {
         reply?: string;
         sources?: string[];
+        links?: ChatLinkItem[];
         error?: string;
       };
       if (!res.ok || !data.reply) {
@@ -95,6 +106,7 @@ export function AiChatDock() {
           role: "assistant",
           content: data.reply!,
           sources: data.sources,
+          links: data.links,
         },
       ]);
     } catch (err: unknown) {
@@ -174,6 +186,44 @@ export function AiChatDock() {
                   >
                     {msg.content}
                   </div>
+                  {msg.links && msg.links.length > 0 ? (
+                    <div className="flex w-full max-w-[90%] flex-col gap-1.5 pt-0.5">
+                      {msg.links
+                        .filter((link) => link.viewUrl.startsWith("/"))
+                        .map((link) => (
+                          <div
+                            key={link.viewUrl}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-[#0c1830] px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-white">{link.title}</p>
+                              <p className="truncate text-[10px] text-slate-400">
+                                {link.pageLabel} · โฟลเดอร์: {link.folderPath}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <a
+                                href={link.viewUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="rounded-full border border-cyan-400/40 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-200"
+                              >
+                                เปิดดู
+                              </a>
+                              {link.downloadUrl && link.downloadUrl.startsWith("/") ? (
+                                <a
+                                  href={link.downloadUrl}
+                                  download
+                                  className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200"
+                                >
+                                  โหลด
+                                </a>
+                              ) : null}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  ) : null}
                   {msg.sources && msg.sources.length > 0 ? (
                     <div className="flex flex-wrap gap-1 px-1">
                       {msg.sources.map((src) => (
@@ -190,7 +240,7 @@ export function AiChatDock() {
               ))}
               {loading ? (
                 <p className="text-xs font-medium text-cyan-200">
-                  กำลังค้นหาข้อมูลจากทั้ง 4 ส่วน...
+                  น้องเก้ารอสักครู่นะครับ...
                 </p>
               ) : null}
               {error ? (
@@ -211,7 +261,7 @@ export function AiChatDock() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="ถาม AI (ตารางเรียน, งาน, บันทึก, เอกสาร)..."
+            placeholder="ถาม AI ในคลังข้อมูลของคุณ..."
             className="min-h-10 min-w-0 flex-1 rounded-full border border-white/15 bg-[#07111f] px-4 text-sm text-white placeholder:text-slate-400"
             autoComplete="off"
             disabled={loading}
@@ -243,7 +293,7 @@ export function AiChatDock() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="ถาม AI (ตารางเรียน, งาน, บันทึก, เอกสาร)..."
+            placeholder="ถาม AI ในคลังข้อมูลของคุณ..."
             className="min-h-9 min-w-0 flex-1 rounded-full border border-white/15 bg-[#07111f] px-3.5 text-xs text-white placeholder:text-slate-400"
             autoComplete="off"
             disabled={loading}

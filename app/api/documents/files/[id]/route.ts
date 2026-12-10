@@ -10,6 +10,21 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
+function resolveContentType(fileName: string, dbMime: string, r2Mime: string): string {
+  const candidate = (dbMime || r2Mime || "").trim().toLowerCase();
+  if (candidate && candidate !== "application/octet-stream") return candidate;
+  if (/\.jpe?g$|\.jfif$/i.test(fileName)) return "image/jpeg";
+  if (/\.png$/i.test(fileName)) return "image/png";
+  if (/\.webp$/i.test(fileName)) return "image/webp";
+  if (/\.gif$/i.test(fileName)) return "image/gif";
+  if (/\.avif$/i.test(fileName)) return "image/avif";
+  if (/\.heic$/i.test(fileName)) return "image/heic";
+  if (/\.heif$/i.test(fileName)) return "image/heif";
+  if (/\.bmp$/i.test(fileName)) return "image/bmp";
+  if (/\.pdf$/i.test(fileName)) return "application/pdf";
+  return candidate || "application/octet-stream";
+}
+
 export async function GET(request: Request, context: RouteContext) {
   await connection();
   if (!databaseUrl()) {
@@ -57,18 +72,27 @@ export async function GET(request: Request, context: RouteContext) {
       return Response.json({ error: "ไม่พบไฟล์ใน Cloudflare R2" }, { status: 404, headers: noStore });
     }
 
+    const contentType = resolveContentType(row.file_name, row.mime_type, obj.contentType);
+    const asciiFallback =
+      row.file_name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 80) || "document";
     const encodedName = encodeURIComponent(row.file_name);
     const disposition = download
-      ? `attachment; filename*=UTF-8''${encodedName}`
-      : `inline; filename*=UTF-8''${encodedName}`;
+      ? `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`
+      : `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`;
+
+    const headers: Record<string, string> = {
+      "Content-Type": contentType,
+      "Content-Disposition": disposition,
+      "Cache-Control": "private, max-age=300",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (obj.body instanceof Uint8Array) {
+      headers["Content-Length"] = String(obj.body.byteLength);
+    }
 
     return new Response(obj.body as BodyInit, {
       status: 200,
-      headers: {
-        "Content-Type": row.mime_type || obj.contentType,
-        "Content-Disposition": disposition,
-        "Cache-Control": "private, no-store",
-      },
+      headers,
     });
   } catch {
     return Response.json(

@@ -28,8 +28,73 @@ type MenuTarget =
 function isImageFile(file: DocFile): boolean {
   return (
     file.mimeType.startsWith("image/") ||
-    /\.(png|jpe?g|webp|gif)$/i.test(file.fileName)
+    /\.(png|jpe?g|jfif|webp|gif|avif|bmp|heic|heif)$/i.test(file.fileName)
   );
+}
+
+function isRawImageFile(file: File): boolean {
+  return (
+    file.type.startsWith("image/") ||
+    /\.(png|jpe?g|jfif|webp|gif|avif|bmp|heic|heif)$/i.test(file.name)
+  );
+}
+
+/**
+ * Automatically resizes and compresses large images client-side before upload
+ * so mobile photos stay well under Vercel's 4.5 MB request limit and load quickly.
+ */
+async function optimizeImageForUpload(file: File): Promise<File> {
+  if (!isRawImageFile(file)) return file;
+  // Keep small animated GIFs or already-compact PNG/WebP/JPEG under 1.2 MB as-is
+  if (file.size <= 1_200_000 && /^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
+    return file;
+  }
+
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 2000;
+        const longest = Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height);
+        const scale = longest > maxSide ? maxSide / longest : 1;
+        const width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+        const height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(objectUrl);
+            if (!blob || blob.size >= file.size) {
+              resolve(file);
+              return;
+            }
+            const baseName = file.name.replace(/\.[^.]+$/, "") || "image";
+            resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+          },
+          "image/jpeg",
+          0.85,
+        );
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
 }
 
 function isPdfFile(file: DocFile): boolean {
@@ -57,6 +122,8 @@ export function DocumentsView({ onBack }: DocumentsViewProps) {
 
   // Action menu for folder or file
   const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
+  const [renameTarget, setRenameTarget] = useState<MenuTarget | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -262,22 +329,61 @@ export function DocumentsView({ onBack }: DocumentsViewProps) {
     }
   }
 
-  async function handleRenameFolder(folder: DocFolder) {
+  function openRenameModal(target: MenuTarget) {
     setMenuTarget(null);
     setNotice(null);
-    const nextName = window.prompt("เปลี่ยนชื่อโฟลเดอร์", folder.name);
-    if (!nextName || nextName.trim() === "" || nextName.trim() === folder.name) return;
+    setError(null);
+    setRenameTarget(target);
+    setRenameValue(target.kind === "folder" ? target.folder.name : target.file.title);
+  }
+
+  async function handleSubmitRename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!renameTarget) return;
+    const clean = renameValue.trim();
+    if (!clean) {
+      setError(
+        renameTarget.kind === "folder"
+          ? "กรุณาใส่ชื่อโฟลเดอร์ใหม่"
+          : "กรุณาใส่ชื่อเอกสารใหม่",
+      );
+      return;
+    }
+
+    const currentName =
+      renameTarget.kind === "folder" ? renameTarget.folder.name : renameTarget.file.title;
+    if (clean === currentName) {
+      setRenameTarget(null);
+      return;
+    }
 
     setBusy(true);
     setError(null);
     try {
-      const updated = await renameDocFolder(folder.id, nextName.trim());
-      syncLocal(
-        folders.map((item) => (item.id === folder.id ? updated : item)),
-        files,
-      );
+      if (renameTarget.kind === "folder") {
+        const updated = await renameDocFolder(renameTarget.folder.id, clean);
+        syncLocal(
+          folders.map((item) => (item.id === updated.id ? updated : item)),
+          files,
+        );
+        setNotice(`เปลี่ยนชื่อโฟลเดอร์เป็น "${updated.name}" แล้ว`);
+      } else {
+        const updated = await renameDocFile(renameTarget.file.id, clean);
+        syncLocal(
+          folders,
+          files.map((item) => (item.id === updated.id ? updated : item)),
+        );
+        setNotice(`เปลี่ยนชื่อเอกสารเป็น "${updated.title}" แล้ว`);
+      }
+      setRenameTarget(null);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "เปลี่ยนชื่อโฟลเดอร์ไม่สำเร็จ");
+      setError(
+        err instanceof Error
+          ? err.message
+          : renameTarget.kind === "folder"
+            ? "เปลี่ยนชื่อโฟลเดอร์ไม่สำเร็จ"
+            : "เปลี่ยนชื่อเอกสารไม่สำเร็จ",
+      );
     } finally {
       setBusy(false);
     }
@@ -337,8 +443,14 @@ export function DocumentsView({ onBack }: DocumentsViewProps) {
     setBusy(true);
     setError(null);
     try {
+      const fileToUpload = await optimizeImageForUpload(selectedFile);
+      if (fileToUpload.size > 4_400_000) {
+        throw new Error(
+          "ไฟล์มีขนาดใหญ่เกิน 4.4 MB สำหรับการอัปโหลดบนเว็บ กรุณาลดขนาดไฟล์หรือแปลงเป็น JPG/PDF ก่อนอัปโหลด",
+        );
+      }
       const uploaded = await uploadDocFile({
-        file: selectedFile,
+        file: fileToUpload,
         title: fileTitle.trim() || selectedFile.name,
         subject: "",
         folderId: currentFolderId,
@@ -349,27 +461,6 @@ export function DocumentsView({ onBack }: DocumentsViewProps) {
       setUploadFormOpen(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "อัปโหลดเอกสารไม่สำเร็จ");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleRenameFile(file: DocFile) {
-    setMenuTarget(null);
-    setNotice(null);
-    const nextTitle = window.prompt("เปลี่ยนชื่อเอกสาร", file.title);
-    if (!nextTitle || nextTitle.trim() === "" || nextTitle.trim() === file.title) return;
-
-    setBusy(true);
-    setError(null);
-    try {
-      const updated = await renameDocFile(file.id, nextTitle.trim());
-      syncLocal(
-        folders,
-        files.map((item) => (item.id === file.id ? updated : item)),
-      );
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "เปลี่ยนชื่อเอกสารไม่สำเร็จ");
     } finally {
       setBusy(false);
     }
@@ -762,7 +853,7 @@ export function DocumentsView({ onBack }: DocumentsViewProps) {
                   type="button"
                   disabled={busy}
                   className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-cyan-400/35 bg-cyan-400/10 text-sm font-semibold text-cyan-200 disabled:opacity-50"
-                  onClick={() => void handleRenameFolder(menuTarget.folder)}
+                  onClick={() => openRenameModal(menuTarget)}
                 >
                   เปลี่ยนชื่อ
                 </button>
@@ -797,7 +888,7 @@ export function DocumentsView({ onBack }: DocumentsViewProps) {
                   type="button"
                   disabled={busy}
                   className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-cyan-400/35 bg-cyan-400/10 text-sm font-semibold text-cyan-200 disabled:opacity-50"
-                  onClick={() => void handleRenameFile(menuTarget.file)}
+                  onClick={() => openRenameModal(menuTarget)}
                 >
                   เปลี่ยนชื่อ
                 </button>
@@ -820,6 +911,52 @@ export function DocumentsView({ onBack }: DocumentsViewProps) {
               </div>
             )}
           </div>
+        </div>
+      ) : null}
+      {renameTarget ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="เปลี่ยนชื่อ"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center"
+          onClick={() => setRenameTarget(null)}
+        >
+          <form
+            className="flex w-full max-w-xs flex-col gap-3 rounded-3xl border border-cyan-400/35 bg-[#0c1830] p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleSubmitRename(e)}
+          >
+            <h3 className="text-sm font-bold text-white">
+              {renameTarget.kind === "folder" ? "เปลี่ยนชื่อโฟลเดอร์" : "เปลี่ยนชื่อเอกสาร"}
+            </h3>
+            <input
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              className="min-h-11 rounded-2xl border border-white/15 bg-[#07111f] px-3 text-sm font-medium text-white"
+              placeholder={
+                renameTarget.kind === "folder" ? "ชื่อโฟลเดอร์ใหม่" : "ชื่อเอกสารใหม่"
+              }
+              autoComplete="off"
+              autoFocus
+            />
+            <div className="flex gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={busy}
+                className="min-h-11 flex-1 rounded-full bg-gradient-to-r from-cyan-500 to-sky-500 text-sm font-semibold text-[#041018] disabled:opacity-50"
+              >
+                {busy ? "กำลังบันทึก..." : "บันทึก"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                className="min-h-11 rounded-full border border-white/15 px-4 text-sm font-semibold text-slate-300"
+                onClick={() => setRenameTarget(null)}
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </form>
         </div>
       ) : null}
     </section>

@@ -7,6 +7,21 @@ import { isR2Configured, uploadToR2 } from "@/lib/r2";
 const noStore = NO_STORE_HEADERS;
 const MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
 
+function inferMimeType(fileName: string, rawType: string): string {
+  const clean = rawType.trim().toLowerCase();
+  if (clean && clean !== "application/octet-stream") return clean;
+  if (/\.jpe?g$|\.jfif$/i.test(fileName)) return "image/jpeg";
+  if (/\.png$/i.test(fileName)) return "image/png";
+  if (/\.webp$/i.test(fileName)) return "image/webp";
+  if (/\.gif$/i.test(fileName)) return "image/gif";
+  if (/\.avif$/i.test(fileName)) return "image/avif";
+  if (/\.heic$/i.test(fileName)) return "image/heic";
+  if (/\.heif$/i.test(fileName)) return "image/heif";
+  if (/\.bmp$/i.test(fileName)) return "image/bmp";
+  if (/\.pdf$/i.test(fileName)) return "application/pdf";
+  return clean || "application/octet-stream";
+}
+
 export async function POST(request: Request) {
   await connection();
   if (!databaseUrl()) {
@@ -55,7 +70,7 @@ export async function POST(request: Request) {
   const id = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 80) || "document";
   const r2Key = `documents/${id}-${safeName}`;
-  const mimeType = file.type || "application/octet-stream";
+  const mimeType = inferMimeType(file.name, file.type || "");
 
   try {
     const sql = sqlClient();

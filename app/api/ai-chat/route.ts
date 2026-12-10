@@ -1,6 +1,7 @@
 import { connection } from "next/server";
+import subjectsFile from "@/data/subjects.json";
 import { NO_STORE_HEADERS } from "@/lib/config";
-import { databaseUrl, sqlClient } from "@/lib/db";
+import { databaseUrl, sqlClient, type ClipRow } from "@/lib/db";
 import {
   ensureDocumentsSchema,
   rowToFile,
@@ -8,10 +9,34 @@ import {
   type DocFileRow,
   type DocFolderRow,
 } from "@/lib/documents-db";
-import { isR2Configured } from "@/lib/r2";
+import { getFromR2, isR2Configured } from "@/lib/r2";
 import { readR2FileText } from "@/lib/r2-text";
 
 const noStore = NO_STORE_HEADERS;
+const MAX_INLINE_FILE_BYTES = 4 * 1024 * 1024; // 4 MB per multimodal attachment
+
+const CORE_SYSTEM_PROMPT = `คุณคือผู้ช่วยอัจฉริยะประจำแพลตฟอร์มเว็บแอปนี้ ทำหน้าที่ค้นหาข้อมูล ตรวจสอบความถูกต้อง อ่านเนื้อหาจากทั้งฐานข้อมูลและไฟล์จริง และให้คำปรึกษาจากข้อมูลภายในระบบ ฐานข้อมูล Neon และคลังไฟล์ Cloudflare R2 ของแพลตฟอร์มนี้เป็นหลัก
+[ข้อมูลผู้ใช้งานและผู้พัฒนาแพลตฟอร์ม]
+- ผู้ใช้งานหลักและเจ้าของแพลตฟอร์มนี้คือ "น้องเก้า" (หรือ "เก้า") ให้เรียกชื่อน้องเก้าอย่างเป็นกันเอง สุภาพ อบอุ่น และเข้าใจง่าย
+- แพลตฟอร์มเว็บแอปนี้สร้างและพัฒนาขึ้นโดย "คุณพ่อ อัษฎาวุธ เดชวี" เพื่อให้น้องเก้าใช้งานเป็นพื้นที่รวบรวมข้อมูล เอกสาร บันทึก และผู้ช่วยส่วนตัว
+[กติกาการค้นหาและใช้งานข้อมูลจาก Neon + R2 + เว็บแอป]
+1. ค้นหาและเชื่อมโยงข้อมูลจากฐานข้อมูล Neon และคลังไฟล์ Cloudflare R2 ให้ครบทุกส่วน:
+   - ข้อมูลในฐานข้อมูล Neon: ตารางเรียน, บันทึกส่งงาน (สถานะ/กำหนดส่ง), บันทึกส่วนตัว, รายการไฟล์และโฟลเดอร์ (ชื่อไฟล์, โฟลเดอร์, หมวดหมู่, คีย์/ที่อยู่ไฟล์ใน R2), รายการวิดีโอที่ฝังไว้ รวมถึงข้อมูลหน้าเพจและฟีเจอร์ต่างๆ ภายในเว็บแอปนี้
+   - ไฟล์จริงในคลัง Cloudflare R2: เมื่อคำถามเกี่ยวข้องกับเอกสารหรือไฟล์ที่เก็บไว้ ให้ใช้ข้อมูลอ้างอิงจาก Neon เพื่อดึงไฟล์ตัวจริงจาก R2 (รองรับทั้งไฟล์รูปภาพและ PDF) มาอ่านเนื้อหาข้างในเพื่อนำมาสรุป อธิบาย และตอบคำถามอย่างแม่นยำ
+2. การบอกตำแหน่งและทางเข้าข้อมูล (ทั้งในฐานข้อมูล/R2 และในเว็บแอป):
+   - เมื่อพบไฟล์ เอกสาร บันทึก หรือข้อมูลที่ตรงกับคำถาม ให้ระบุ "ชื่อไฟล์/ชื่อรายการ", "โฟลเดอร์หรือหมวดหมู่", "ตำแหน่ง/ที่อยู่ไฟล์ (ใน R2 / ในระบบ)" และ "หน้าหรือส่วนภายในเว็บแอป" ให้ชัดเจน
+   - หากมีลิงก์หรือเส้นทางสำหรับเปิดดู/ดาวน์โหลด/ไปที่หน้านั้น ให้แนบหรือระบุให้กดเข้าถึงได้สะดวก
+3. การอ่านเนื้อหาและพูดคุยเรื่องไฟล์:
+   - เมื่อน้องเก้าถามถึงเนื้อหาในไฟล์ที่อัปโหลดหรือถามให้ช่วยอธิบาย/สรุป/ให้คำปรึกษาเกี่ยวกับเอกสารนั้น ให้อ่านเนื้อหาจากไฟล์จริงใน R2 ประกอบกับข้อมูลใน Neon เพื่อสรุปใจความสำคัญ อธิบายเป็นขั้นเป็นตอน และพูดคุยถาม-ตอบต่อยอดจากบริบทของไฟล์นั้นได้อย่างตรงประเด็น
+   - หากไฟล์มีหลายส่วนหรือหลายหน้า ให้ระบุจุดหรือหัวข้อที่อ้างอิงให้ชัดเจน
+4. ข้อห้ามและมาตรฐานการตอบ:
+   - ห้ามแต่งข้อมูล อ้างอิงชื่อ/เนื้อหาไฟล์ หรือสมมติคำตอบขึ้นมาเองหากไม่พบข้อมูลใน Neon, R2 หรือข้อมูลภายในเว็บแอปที่ระบบส่งให้
+   - ตอบเฉพาะรายการที่ตรงกับเรื่อง หมวดหมู่ หรือโฟลเดอร์ที่น้องเก้าถามเท่านั้น ห้ามหยิบไฟล์หรือรายการอื่นที่ไม่เกี่ยวข้องกับคำถามมาตอบปนกันเด็ดขาด
+   - หากระบบดึงไฟล์หรือรูปภาพจากคลังข้อมูลมาช่วยอ่านเนื้อหา ให้เข้าใจว่าไฟล์นั้นดึงมาจากคลังข้อมูลในระบบ ไม่ใช่ไฟล์ที่ผู้ใช้แนบส่งมาในแชท ห้ามพูดคำว่า "ภาพประกอบที่แนบมาด้วยในคำถามนี้" หรือ "ไฟล์ที่แนบมาในคำถาม" เด็ดขาด
+   - หากค้นหาทั้งใน Neon, R2 และภายในเว็บแอปแล้วยังไม่พบข้อมูลที่ต้องการ ให้แจ้งน้องเก้าตามตรงว่ายังไม่พบข้อมูลนี้ในระบบ พร้อมแนะนำคำค้นหาหรือจุดที่ควรตรวจสอบเพิ่มเติม
+   - ตอบให้สั้น กระชับ อ่านง่าย สรุปใจความสำคัญ ไม่ต้องทวนรายละเอียดยืดยาวทุกฟิลด์หรือ R2 Key ซ้ำๆ หากมีหลายรายการให้เรียงเป็นบรรทัดสั้นๆ หรือสรุปภาพรวมก่อนแล้วถามว่าต้องการเจาะรายการไหนต่อ
+   - ห้ามใส่ลิงก์ URL ยาวๆ ลิงก์ Markdown หรือ mailto: ปะปนในข้อความคำตอบ เพราะหน้าแชทมีปุ่มการ์ด "เปิดดู / โหลด" แสดงแยกให้อยู่ด้านล่างแล้ว
+   - ไม่ต้องใช้สัญลักษณ์ Markdown ดิบอย่าง ** หรือ ### ให้ใช้ข้อความภาษาไทยสะอาดๆ เว้นบรรทัดและใช้เครื่องหมาย • นำหน้าข้อแทน`;
 
 type HomeworkInput = {
   id: string;
@@ -49,8 +74,33 @@ type ExtractedDoc = {
   folderPath: string;
   mimeType: string;
   fileSize: number;
+  r2Key: string;
   createdAt: string;
+  viewUrl: string;
+  downloadUrl: string;
   textPreview: string | null;
+};
+
+type InboxRow = {
+  id: string;
+  title: string;
+  description: string | null;
+  url: string;
+};
+
+type InlineAttachment = {
+  label: string;
+  mimeType: string;
+  base64: string;
+};
+
+export type ChatLinkItem = {
+  title: string;
+  folderPath: string;
+  pageLabel: string;
+  r2Key?: string;
+  viewUrl: string;
+  downloadUrl?: string;
 };
 
 function buildFolderPaths(folders: ReturnType<typeof rowToFolder>[]): Map<string, string> {
@@ -95,12 +145,31 @@ function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } | n
   return { mimeType: match[1], base64: match[2] };
 }
 
+function isMultimodalR2File(fileName: string, mimeType: string): boolean {
+  if (mimeType.startsWith("image/") || mimeType === "application/pdf") return true;
+  return /\.(png|jpe?g|webp|gif|pdf)$/i.test(fileName);
+}
+
+function inferMimeType(fileName: string, mimeType: string): string {
+  if (mimeType && mimeType !== "application/octet-stream") return mimeType;
+  if (/\.pdf$/i.test(fileName)) return "application/pdf";
+  if (/\.png$/i.test(fileName)) return "image/png";
+  if (/\.webp$/i.test(fileName)) return "image/webp";
+  if (/\.gif$/i.test(fileName)) return "image/gif";
+  if (/\.jpe?g$/i.test(fileName)) return "image/jpeg";
+  return mimeType || "application/octet-stream";
+}
+
 function buildContextPrompt(params: {
   hasTimetable: boolean;
+  timetableAttached: boolean;
   homework: HomeworkInput[];
   notes: NoteInput[];
   folders: ReturnType<typeof rowToFolder>[];
   docs: ExtractedDoc[];
+  attachedDocLabels: string[];
+  clips: Array<{ subjectName: string; title: string; description: string; youtubeId: string }>;
+  inboxLinks: InboxRow[];
 }): string {
   const today = new Date().toLocaleDateString("th-TH", {
     year: "numeric",
@@ -109,13 +178,22 @@ function buildContextPrompt(params: {
     weekday: "long",
   });
 
+  const appStructure = [
+    "- แถบเมนูด้านล่าง (Bottom Navigation Bar): Videos (คลังวิดีโอแยก 12 วิชา ม.2), Music (เพลง YouTube), Inbox (ลิงก์บันทึก), Home (หน้าหลักของน้องเก้า)",
+    "- ภายในหน้า Home: โปรไฟล์ Achirawarit9 (โรงเรียนขอนแก่นวิทยายน), ปุ่มติดตั้งแอปลงมือถือ, ปุ่มสร้างคลังวิดีโอ และเมนู 4 ส่วน:",
+    "  1) ตารางเรียน (เก็บรูปใน Neon ตาราง profile_assets)",
+    "  2) บันทึกส่งงาน (เก็บใน localStorage พร้อมปฏิทินไทย พ.ศ. และตัวนับถอยหลัง)",
+    "  3) บันทึกส่วนตัว (เก็บใน localStorage รูปแบบกระดาษจดหมาย ส่งออก PNG ได้)",
+    "  4) ที่เก็บเอกสาร (โครงสร้างโฟลเดอร์และข้อมูลไฟล์ใน Neon + ตัวไฟล์จริงใน Cloudflare R2 bucket: achirawarit9-drive)",
+  ].join("\n");
+
   const hwLines =
     params.homework.length === 0
       ? "ยังไม่มีรายการบันทึกส่งงาน"
       : params.homework
           .map(
             (h, i) =>
-              `${i + 1}. [${h.submitted ? "ส่งแล้ว" : h.statusLabel || "ยังไม่ส่ง"}] วิชา: ${h.subject} | งาน: ${h.title} | กำหนดส่ง: ${h.dueDate} | รายละเอียด: ${h.details || "-"}`,
+              `${i + 1}. [${h.submitted ? "ส่งแล้ว" : h.statusLabel || "ยังไม่ส่ง"}] วิชา: ${h.subject} | งาน: ${h.title} | กำหนดส่ง: ${h.dueDate} | หน้า: Home > บันทึกส่งงาน | รายละเอียด: ${h.details || "-"}`,
           )
           .join("\n");
 
@@ -125,14 +203,14 @@ function buildContextPrompt(params: {
       : params.notes
           .map(
             (n, i) =>
-              `${i + 1}. เรื่อง: ${n.title} (วันที่ ${n.createdAt.slice(0, 10)})\nเนื้อหา: ${n.content.slice(0, 1500)}`,
+              `${i + 1}. เรื่อง: ${n.title} | วันที่: ${n.createdAt.slice(0, 10)} | หน้า: Home > บันทึกส่วนตัว\nเนื้อหา: ${n.content.slice(0, 1500)}`,
           )
           .join("\n\n");
 
   const folderLines =
     params.folders.length === 0
       ? "ยังไม่มีโฟลเดอร์"
-      : params.folders.map((f) => `- ${f.name}`).join("\n");
+      : params.folders.map((f) => `- ${f.name} (id: ${f.id})`).join("\n");
 
   const docLines =
     params.docs.length === 0
@@ -140,21 +218,54 @@ function buildContextPrompt(params: {
       : params.docs
           .map(
             (d, i) =>
-              `${i + 1}. ชื่อ: ${d.title} (ไฟล์: ${d.fileName}, โฟลเดอร์: ${d.folderPath || "หน้าแรก"}, ประเภท: ${d.mimeType})${
-                d.textPreview ? `\nเนื้อหาไฟล์จาก R2:\n${d.textPreview.slice(0, 2000)}` : ""
+              `${i + 1}. ชื่อเอกสาร: ${d.title} | ชื่อไฟล์: ${d.fileName} | โฟลเดอร์: ${d.folderPath || "หน้าแรก"} | หน้า: Home > ที่เก็บเอกสาร | R2 Key: ${d.r2Key} | ลิงก์เปิดดู: ${d.viewUrl} | ลิงก์ดาวน์โหลด: ${d.downloadUrl}${
+                d.textPreview ? `\nเนื้อหาที่อ่านได้จากไฟล์ใน R2:\n${d.textPreview.slice(0, 2500)}` : ""
               }`,
           )
           .join("\n\n");
 
+  const clipLines =
+    params.clips.length === 0
+      ? "ยังไม่มีวิดีโอหรือเพลงที่บันทึกไว้"
+      : params.clips
+          .slice(0, 40)
+          .map(
+            (c, i) =>
+              `${i + 1}. [${c.subjectName}] ${c.title}${c.description ? ` — ${c.description}` : ""} (YouTube: https://youtu.be/${c.youtubeId}) | หน้า: ${c.subjectName === "Music" ? "Music" : `Videos > ${c.subjectName}`}`,
+          )
+          .join("\n");
+
+  const inboxLines =
+    params.inboxLinks.length === 0
+      ? "ยังไม่มีลิงก์ใน Inbox"
+      : params.inboxLinks
+          .slice(0, 20)
+          .map(
+            (l, i) =>
+              `${i + 1}. ${l.title}${l.description ? ` — ${l.description}` : ""} (${l.url}) | หน้า: Inbox`,
+          )
+          .join("\n");
+
   return [
-    `คุณคือ "ผู้ช่วย AI" ประจำแอป Achirawarit9 สำหรับช่วยน้องเก้า (อชิรวริศ) และผู้ปกครองค้นหาข้อมูลและตอบคำถามอย่างสุภาพ กระชับ อ่านง่าย เป็นภาษาไทย`,
-    `วันนี้คือ: ${today}`,
-    `ข้อมูลทั้ง 4 ส่วนในระบบ:`,
-    `\n=== 1. ตารางเรียน ===\n${params.hasTimetable ? "มีรูปตารางเรียนอัปโหลดไว้ในระบบแล้ว (แนบภาพตารางเรียนให้ด้วยหากมีการถามเกี่ยวกับตารางเรียน)" : "ยังไม่ได้อัปโหลดรูปตารางเรียน"}`,
-    `\n=== 2. บันทึกส่งงาน (${params.homework.length} รายการ) ===\n${hwLines}`,
-    `\n=== 3. บันทึกส่วนตัว (${params.notes.length} รายการ) ===\n${noteLines}`,
-    `\n=== 4. ที่เก็บเอกสาร (Neon + Cloudflare R2) ===\nโฟลเดอร์:\n${folderLines}\n\nไฟล์เอกสาร (${params.docs.length} ไฟล์):\n${docLines}`,
-    `\nกติกา: ตอบโดยอ้างอิงจากข้อมูลจริงด้านบนเท่านั้น หากไม่พบข้อมูลให้บอกตรงๆ ว่ายังไม่มีข้อมูลในส่วนนั้น`,
+    CORE_SYSTEM_PROMPT,
+    `\n[วันที่ปัจจุบัน]: ${today}`,
+    `\n[โครงสร้างหน้าเพจและฟีเจอร์ภายในเว็บแอป]\n${appStructure}`,
+    `\n=== 1. ตารางเรียน (Neon: profile_assets / หน้า: Home > ตารางเรียน) ===\n${
+      params.hasTimetable
+        ? params.timetableAttached
+          ? "มีรูปตารางเรียนในระบบ และแนบไฟล์ภาพตารางเรียนตัวจริงมาให้ในคำขอนี้แล้ว สามารถอ่านคาบเรียน/วัน/วิชา/ครู/ห้องเรียนจากภาพได้โดยตรง"
+          : "มีรูปตารางเรียนอัปโหลดไว้ในระบบแล้ว (อยู่ที่หน้า Home > ตารางเรียน)"
+        : "ยังไม่ได้อัปโหลดรูปตารางเรียน"
+    }`,
+    `\n=== 2. บันทึกส่งงาน (${params.homework.length} รายการ / หน้า: Home > บันทึกส่งงาน) ===\n${hwLines}`,
+    `\n=== 3. บันทึกส่วนตัว (${params.notes.length} รายการ / หน้า: Home > บันทึกส่วนตัว) ===\n${noteLines}`,
+    `\n=== 4. ที่เก็บเอกสาร (Neon + Cloudflare R2 bucket: achirawarit9-drive / หน้า: Home > ที่เก็บเอกสาร) ===\nโฟลเดอร์ (${params.folders.length}):\n${folderLines}\n\nไฟล์เอกสาร (${params.docs.length}):\n${docLines}${
+      params.attachedDocLabels.length > 0
+        ? `\n\n[ไฟล์ตัวจริงจาก Cloudflare R2 ที่แนบมาให้วิเคราะห์เนื้อหาโดยตรงในคำขอนี้]: ${params.attachedDocLabels.join(", ")}`
+        : ""
+    }`,
+    `\n=== 5. คลังวิดีโอและเพลง (Neon: clips / หน้า: Videos และ Music) ===\n${clipLines}`,
+    `\n=== 6. ลิงก์ที่บันทึกใน Inbox (Neon: inbox_links / หน้า: Inbox) ===\n${inboxLines}`,
   ].join("\n");
 }
 
@@ -163,22 +274,22 @@ async function callGemini(params: {
   systemPrompt: string;
   history: ChatMessageInput[];
   message: string;
-  timetableImage: string | null;
+  attachments: InlineAttachment[];
 }): Promise<string> {
   const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
 
   const parts: Array<Record<string, unknown>> = [{ text: params.message }];
-  if (params.timetableImage) {
-    const parsed = parseDataUrl(params.timetableImage);
-    if (parsed) {
-      parts.push({
-        inline_data: {
-          mime_type: parsed.mimeType,
-          data: parsed.base64,
-        },
-      });
-    }
+  for (const att of params.attachments) {
+    parts.push({
+      text: `[ข้อมูลจากระบบ: ไฟล์นี้ดึงมาจากคลังเอกสาร/ตารางเรียนในระบบ ไม่ใช่ไฟล์ที่ผู้ใช้แนบส่งมาในแชท — ${att.label}]`,
+    });
+    parts.push({
+      inline_data: {
+        mime_type: att.mimeType,
+        data: att.base64,
+      },
+    });
   }
 
   const contents = [
@@ -195,7 +306,7 @@ async function callGemini(params: {
     body: JSON.stringify({
       system_instruction: { parts: [{ text: params.systemPrompt }] },
       contents,
-      generationConfig: { temperature: 0.3, maxOutputTokens: 1024 },
+      generationConfig: { temperature: 0.3, maxOutputTokens: 4096 },
     }),
   });
 
@@ -210,169 +321,19 @@ async function callGemini(params: {
     ?.map((p) => p.text ?? "")
     .join("")
     .trim();
-  return reply || "ขออภัย ยังไม่สามารถสร้างคำตอบได้ในขณะนี้";
-}
-
-async function callOpenAI(params: {
-  apiKey: string;
-  systemPrompt: string;
-  history: ChatMessageInput[];
-  message: string;
-  timetableImage: string | null;
-}): Promise<string> {
-  const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
-  const userContent: Array<Record<string, unknown>> = [
-    { type: "text", text: params.message },
-  ];
-  if (params.timetableImage) {
-    userContent.push({
-      type: "image_url",
-      image_url: { url: params.timetableImage },
-    });
+  if (!reply) {
+    return "ขออภัยครับน้องเก้า ตอนนี้ยังไม่สามารถสร้างคำตอบได้ ลองถามใหม่อีกครั้งนะครับ";
   }
 
-  const messages = [
-    { role: "system", content: params.systemPrompt },
-    ...params.history.slice(-6).map((m) => ({ role: m.role, content: m.content })),
-    { role: "user", content: userContent },
-  ];
-
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${params.apiKey}`,
-    },
-    body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 1024 }),
-  });
-
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-    error?: { message?: string };
-  };
-  if (!res.ok) {
-    throw new Error(data.error?.message || "เรียก OpenAI API ไม่สำเร็จ");
-  }
-  return data.choices?.[0]?.message?.content?.trim() || "ขออภัย ยังไม่สามารถสร้างคำตอบได้";
-}
-
-function buildSmartLocalAnswer(params: {
-  message: string;
-  hasTimetable: boolean;
-  homework: HomeworkInput[];
-  notes: NoteInput[];
-  folders: ReturnType<typeof rowToFolder>[];
-  docs: ExtractedDoc[];
-}): { reply: string; sources: string[] } {
-  const q = params.message.toLowerCase();
-  const tokens = tokenizeQuery(params.message);
-  const sections: string[] = [];
-  const sources = new Set<string>();
-
-  const asksTimetable = /ตารางเรียน|คาบ|เรียนอะไร|วันจันทร์|วันอังคาร|วันพุธ|วันพฤหัส|วันศุกร์/.test(q);
-  const asksHomework = /งาน|การบ้าน|ส่งงาน|ค้างส่ง|กำหนดส่ง|วิชา/.test(q);
-  const asksNotes = /บันทึก|โน้ต|จดไว้|จดหมาย/.test(q);
-  const asksDocs = /เอกสาร|ไฟล์|โฟลเดอร์|pdf|r2|ไดรฟ์|ที่เก็บ/.test(q);
-
-  // 1. Timetable
-  if (asksTimetable) {
-    sources.add("ตารางเรียน");
-    sections.push(
-      params.hasTimetable
-        ? "📅 **ตารางเรียน:** มีรูปตารางเรียนอัปโหลดไว้ในระบบแล้ว สามารถเปิดดูและซูมได้ที่เมนู **ตารางเรียน** (หากเพิ่ม `GEMINI_API_KEY` หรือ `OPENAI_API_KEY` ใน `.env.local` ผู้ช่วย AI จะอ่านคาบเรียนจากรูปตารางเรียนตอบให้ได้โดยตรง)"
-        : "📅 **ตารางเรียน:** ยังไม่ได้อัปโหลดรูปตารางเรียนในระบบ",
-    );
-  }
-
-  // 2. Homework
-  const matchedHw = params.homework.filter((h) => {
-    if (tokens.length === 0) return true;
-    return scoreMatch(`${h.title} ${h.subject} ${h.details} ${h.dueDate}`, tokens) > 0;
-  });
-  const pendingHw = params.homework.filter((h) => !h.submitted);
-  if (asksHomework || matchedHw.length > 0) {
-    sources.add("บันทึกส่งงาน");
-    const list = matchedHw.length > 0 ? matchedHw : pendingHw.length > 0 ? pendingHw : params.homework;
-    if (list.length === 0) {
-      sections.push("📝 **บันทึกส่งงาน:** ยังไม่มีรายการงานที่บันทึกไว้");
-    } else {
-      const lines = list
-        .slice(0, 6)
-        .map(
-          (h) =>
-            `• **${h.title}** (${h.subject}) — กำหนดส่ง ${h.dueDate} [${h.submitted ? "ส่งแล้ว" : h.statusLabel || "ยังไม่ส่ง"}]${h.details ? `\n  รายละเอียด: ${h.details}` : ""}`,
-        );
-      sections.push(`📝 **บันทึกส่งงาน (พบ ${list.length} รายการ):**\n${lines.join("\n")}`);
-    }
-  }
-
-  // 3. Personal Notes
-  const matchedNotes = params.notes.filter((n) => {
-    if (tokens.length === 0) return true;
-    return scoreMatch(`${n.title} ${n.content}`, tokens) > 0;
-  });
-  if (asksNotes || matchedNotes.length > 0) {
-    sources.add("บันทึกส่วนตัว");
-    const list = matchedNotes.length > 0 ? matchedNotes : params.notes;
-    if (list.length === 0) {
-      sections.push("📓 **บันทึกส่วนตัว:** ยังไม่มีบันทึกส่วนตัว");
-    } else {
-      const lines = list
-        .slice(0, 5)
-        .map((n) => `• **${n.title}:** ${n.content.slice(0, 140)}${n.content.length > 140 ? "..." : ""}`);
-      sections.push(`📓 **บันทึกส่วนตัว (พบ ${list.length} รายการ):**\n${lines.join("\n")}`);
-    }
-  }
-
-  // 4. Documents (Neon + Cloudflare R2)
-  const matchedDocs = params.docs.filter((d) => {
-    if (tokens.length === 0) return true;
-    return scoreMatch(`${d.title} ${d.fileName} ${d.folderPath} ${d.textPreview || ""}`, tokens) > 0;
-  });
-  const matchedFolders = params.folders.filter((f) => {
-    if (tokens.length === 0) return true;
-    return scoreMatch(f.name, tokens) > 0;
-  });
-  if (asksDocs || matchedDocs.length > 0 || matchedFolders.length > 0) {
-    sources.add("ที่เก็บเอกสาร (Neon + R2)");
-    const docList = matchedDocs.length > 0 ? matchedDocs : params.docs;
-    const folderSummary =
-      params.folders.length > 0
-        ? `โฟลเดอร์ (${params.folders.length}): ${params.folders.map((f) => f.name).join(", ")}`
-        : "ยังไม่มีโฟลเดอร์";
-    const fileLines =
-      docList.length === 0
-        ? "ยังไม่มีไฟล์เอกสาร"
-        : docList
-            .slice(0, 5)
-            .map(
-              (d) =>
-                `• **${d.title}** (${d.folderPath || "หน้าแรก"})${
-                  d.textPreview ? `\n  เนื้อหาบางส่วน: ${d.textPreview.slice(0, 140)}...` : ""
-                }`,
-            )
-            .join("\n");
-    sections.push(`📁 **ที่เก็บเอกสาร:**\n${folderSummary}\n${fileLines}`);
-  }
-
-  if (sections.length === 0) {
-    sources.add("ภาพรวมทั้ง 4 ส่วน");
-    sections.push(
-      [
-        "สรุปข้อมูลทั้งหมดในระบบตอนนี้:",
-        `• **ตารางเรียน:** ${params.hasTimetable ? "อัปโหลดแล้ว" : "ยังไม่ได้อัปโหลด"}`,
-        `• **บันทึกส่งงาน:** ${params.homework.length} รายการ (ค้างส่ง ${pendingHw.length} รายการ)`,
-        `• **บันทึกส่วนตัว:** ${params.notes.length} รายการ`,
-        `• **ที่เก็บเอกสาร:** ${params.folders.length} โฟลเดอร์, ${params.docs.length} ไฟล์`,
-        "\nลองพิมพ์คำถามเจาะจง เช่น ชื่อวิชา, ชื่องาน, คำค้นในบันทึกส่วนตัว หรือชื่อไฟล์เอกสารได้เลยครับ",
-      ].join("\n"),
-    );
-  }
-
-  return {
-    reply: sections.join("\n\n"),
-    sources: Array.from(sources),
-  };
+  return reply
+    .replace(/\[([^\]]+)\]\((?:mailto:|https?:\/\/|\/)[^)]+\)/g, "$1")
+    .replace(/mailto:\S+/gi, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/^---+$/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export async function POST(request: Request) {
@@ -397,13 +358,15 @@ export async function POST(request: Request) {
   let timetableImage: string | null = null;
   let folders: ReturnType<typeof rowToFolder>[] = [];
   let rawFiles: ReturnType<typeof rowToFile>[] = [];
+  let clips: ClipRow[] = [];
+  let inboxLinks: InboxRow[] = [];
 
   if (databaseUrl()) {
     try {
       const sql = sqlClient();
       if (sql) {
         await ensureDocumentsSchema(sql);
-        const [ttRows, folderRows, fileRows] = await Promise.all([
+        const [ttRows, folderRows, fileRows, clipRows, inboxRows] = await Promise.all([
           sql`select image_data from profile_assets where key = 'timetable' limit 1`.catch(
             () => [],
           ),
@@ -413,119 +376,249 @@ export async function POST(request: Request) {
           sql`select id, title, subject, folder_id, file_name, mime_type, file_size, r2_key, r2_url, created_at from doc_files order by created_at desc`.catch(
             () => [],
           ),
+          sql`select id, subject_id, title, description, youtube_id, sort_order, created_at from clips order by sort_order asc, created_at desc`.catch(
+            () => [],
+          ),
+          sql`select id, title, description, url from inbox_links order by created_at desc`.catch(
+            () => [],
+          ),
         ]);
 
         timetableImage =
           (ttRows as { image_data?: string }[])[0]?.image_data ?? null;
         folders = (folderRows as DocFolderRow[]).map(rowToFolder);
         rawFiles = (fileRows as DocFileRow[]).map(rowToFile);
+        clips = clipRows as ClipRow[];
+        inboxLinks = inboxRows as InboxRow[];
       }
     } catch {
       // continue with available sources
     }
   }
 
+  const subjectMap = new Map<string, string>(
+    subjectsFile.subjects.map((s) => [s.id, s.name]),
+  );
+  subjectMap.set("music", "Music");
+
+  const mappedClips = clips.map((c) => ({
+    subjectName: subjectMap.get(c.subject_id) ?? c.subject_id,
+    title: c.title,
+    description: c.description ?? "",
+    youtubeId: c.youtube_id,
+  }));
+
   const folderPaths = buildFolderPaths(folders);
+  const lowerMessage = message.toLowerCase();
   const tokens = tokenizeQuery(message);
 
-  // Prioritize files whose title/name matches query, read up to 6 text/PDF files from Cloudflare R2
-  const sortedFiles = [...rawFiles].sort((a, b) => {
-    const scoreA = scoreMatch(`${a.title} ${a.fileName}`, tokens);
-    const scoreB = scoreMatch(`${b.title} ${b.fileName}`, tokens);
-    return scoreB - scoreA;
-  });
+  // 1. Detect if user explicitly named one or more folders
+  const matchedFolderIds = new Set<string>();
+  for (const folder of folders) {
+    const fname = folder.name.trim().toLowerCase();
+    if (fname.length >= 2 && lowerMessage.includes(fname)) {
+      matchedFolderIds.add(folder.id);
+    }
+  }
+  // Include descendant subfolders of any matched folder
+  if (matchedFolderIds.size > 0) {
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of folders) {
+        if (f.parentId && matchedFolderIds.has(f.parentId) && !matchedFolderIds.has(f.id)) {
+          matchedFolderIds.add(f.id);
+          added = true;
+        }
+      }
+    }
+  }
+
+  // Filter files strictly to matched folders if a folder was specified
+  const candidateRawFiles =
+    matchedFolderIds.size > 0
+      ? rawFiles.filter((f) => f.folderId && matchedFolderIds.has(f.folderId))
+      : rawFiles;
+
+  // Score ONLY against title, clean file name, and folder path (never random IDs or R2 keys)
+  const rankedFiles = candidateRawFiles
+    .map((file) => {
+      const folderPath = file.folderId ? folderPaths.get(file.folderId) ?? "" : "";
+      const score = scoreMatch(`${file.title} ${file.fileName} ${folderPath}`, tokens);
+      return { file, folderPath, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const asksBroadFileList =
+    /ไฟล์อะไรบ้าง|เอกสารอะไรบ้าง|มีไฟล์อะไร|เอกสารทั้งหมด|ไฟล์ทั้งหมด|โฟลเดอร์อะไรบ้าง/.test(
+      lowerMessage,
+    );
+  const asksInboxOrVideosOnly =
+    /ลิงก์|เว็บไซต์|เว็บ|inbox|คลิป|วิดีโอ|youtube|เพลง|music/.test(lowerMessage) &&
+    !/เอกสาร|ไฟล์|โฟลเดอร์|pdf|ที่เก็บ|r2/.test(lowerMessage) &&
+    matchedFolderIds.size === 0;
+
+  // Determine which files to include in context so unrelated files are never mixed in
+  const relevantRankedFiles = asksInboxOrVideosOnly
+    ? rankedFiles.filter((r) => r.score > 0)
+    : matchedFolderIds.size > 0 || asksBroadFileList
+      ? rankedFiles
+      : rankedFiles.some((r) => r.score > 0)
+        ? rankedFiles.filter((r) => r.score > 0)
+        : rankedFiles;
 
   const r2Ready = isR2Configured();
   const docs: ExtractedDoc[] = await Promise.all(
-    sortedFiles.map(async (file, index) => {
-      const textPreview =
-        r2Ready && index < 6
-          ? await readR2FileText({
-              r2Key: file.r2Key,
-              fileName: file.fileName,
-              mimeType: file.mimeType,
-              fileSize: file.fileSize,
-            })
-          : null;
+    relevantRankedFiles.map(async ({ file, folderPath }, index) => {
+      const shouldReadText =
+        r2Ready &&
+        index < 6 &&
+        (matchedFolderIds.size > 0 ||
+          relevantRankedFiles[index].score > 0 ||
+          (!asksInboxOrVideosOnly && asksBroadFileList));
+      const textPreview = shouldReadText
+        ? await readR2FileText({
+            r2Key: file.r2Key,
+            fileName: file.fileName,
+            mimeType: file.mimeType,
+            fileSize: file.fileSize,
+          })
+        : null;
       return {
         id: file.id,
         title: file.title,
         fileName: file.fileName,
-        folderPath: file.folderId ? folderPaths.get(file.folderId) ?? "" : "",
+        folderPath,
         mimeType: file.mimeType,
         fileSize: file.fileSize,
+        r2Key: file.r2Key,
         createdAt: file.createdAt,
+        viewUrl: `/api/documents/files/${encodeURIComponent(file.id)}`,
+        downloadUrl: `/api/documents/files/${encodeURIComponent(file.id)}?download=1`,
         textPreview,
       };
     }),
   );
 
+  // Prepare multimodal attachments for Gemini: timetable image + up to 2 strictly matched R2 image/PDF files
+  const attachments: InlineAttachment[] = [];
+  const attachedDocLabels: string[] = [];
+
+  const asksTimetable =
+    Boolean(timetableImage) &&
+    /ตารางเรียน|คาบ|เรียน|วันจันทร์|วันอังคาร|วันพุธ|วันพฤหัส|วันศุกร์|พรุ่งนี้|วันนี้|วิชา|ครู|ห้อง/.test(
+      lowerMessage,
+    );
+
+  if (asksTimetable && timetableImage) {
+    const parsed = parseDataUrl(timetableImage);
+    if (parsed) {
+      attachments.push({
+        label: "รูปตารางเรียน (Home > ตารางเรียน)",
+        mimeType: parsed.mimeType,
+        base64: parsed.base64,
+      });
+    }
+  }
+
+  const asksToReadSpecificFile =
+    /อ่าน|สรุป|อธิบาย|เนื้อหา|ข้างใน|ในไฟล์|ช่วยดู|แปล|เป็นรูปอะไร|เขียนอะไร/.test(lowerMessage);
+
+  if (r2Ready && !asksInboxOrVideosOnly && asksToReadSpecificFile) {
+    // Only download & attach an R2 file when user explicitly asks to read content AND named that specific file
+    const attachCandidates = relevantRankedFiles.filter(({ file }) => {
+      const nameScore = scoreMatch(`${file.title} ${file.fileName}`, tokens);
+      return (
+        nameScore > 0 &&
+        file.fileSize > 0 &&
+        file.fileSize <= MAX_INLINE_FILE_BYTES &&
+        isMultimodalR2File(file.fileName, file.mimeType)
+      );
+    });
+
+    for (const { file, folderPath } of attachCandidates.slice(0, 2)) {
+      try {
+        const obj = await getFromR2(file.r2Key);
+        if (obj.body && obj.body instanceof Uint8Array) {
+          const mimeType = inferMimeType(file.fileName, file.mimeType);
+          attachments.push({
+            label: `${file.title} (${file.fileName}, โฟลเดอร์: ${folderPath || "หน้าแรก"})`,
+            mimeType,
+            base64: Buffer.from(obj.body).toString("base64"),
+          });
+          attachedDocLabels.push(`${file.title} (${file.fileName})`);
+        }
+      } catch {
+        // skip unreadable R2 object
+      }
+    }
+  }
+
+  const candidateLinks: ChatLinkItem[] = docs
+    .filter((d) => {
+      if (matchedFolderIds.size > 0) return true;
+      if (asksBroadFileList && !asksInboxOrVideosOnly) return true;
+      if (tokens.length === 0) return false;
+      return scoreMatch(`${d.title} ${d.fileName} ${d.folderPath}`, tokens) > 0;
+    })
+    .map((d) => ({
+      title: d.title,
+      folderPath: d.folderPath || "หน้าแรก",
+      pageLabel: "Home > ที่เก็บเอกสาร",
+      r2Key: d.r2Key,
+      viewUrl: d.viewUrl,
+      downloadUrl: d.downloadUrl,
+    }));
+
   const systemPrompt = buildContextPrompt({
     hasTimetable: Boolean(timetableImage),
+    timetableAttached: asksTimetable && Boolean(timetableImage),
     homework,
     notes,
     folders,
     docs,
+    attachedDocLabels,
+    clips: mappedClips,
+    inboxLinks,
   });
 
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  const needsTimetableImage =
-    Boolean(timetableImage) &&
-    /ตารางเรียน|คาบ|เรียน|วันจันทร์|วันอังคาร|วันพุธ|วันพฤหัส|วันศุกร์|พรุ่งนี้|วันนี้|วิชา/.test(
-      message.toLowerCase(),
+  const geminiKey =
+    process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
+
+  if (!geminiKey) {
+    return Response.json(
+      { error: "ยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ" },
+      { status: 503, headers: noStore },
     );
+  }
 
   try {
-    if (geminiKey) {
-      const reply = await callGemini({
-        apiKey: geminiKey,
-        systemPrompt,
-        history,
-        message,
-        timetableImage: needsTimetableImage ? timetableImage : null,
-      });
-      return Response.json(
-        {
-          mode: "gemini",
-          reply,
-          sources: ["ตารางเรียน", "บันทึกส่งงาน", "บันทึกส่วนตัว", "ที่เก็บเอกสาร (R2)"],
-        },
-        { headers: noStore },
-      );
-    }
-
-    if (openaiKey) {
-      const reply = await callOpenAI({
-        apiKey: openaiKey,
-        systemPrompt,
-        history,
-        message,
-        timetableImage: needsTimetableImage ? timetableImage : null,
-      });
-      return Response.json(
-        {
-          mode: "openai",
-          reply,
-          sources: ["ตารางเรียน", "บันทึกส่งงาน", "บันทึกส่วนตัว", "ที่เก็บเอกสาร (R2)"],
-        },
-        { headers: noStore },
-      );
-    }
-
-    const fallback = buildSmartLocalAnswer({
+    const reply = await callGemini({
+      apiKey: geminiKey,
+      systemPrompt,
+      history,
       message,
-      hasTimetable: Boolean(timetableImage),
-      homework,
-      notes,
-      folders,
-      docs,
+      attachments,
     });
+
+    const replyLower = reply.toLowerCase();
+    const links = candidateLinks
+      .filter((item) => replyLower.includes(item.title.toLowerCase()))
+      .slice(0, 4);
+
+    const sources = [
+      "Neon DB",
+      ...(r2Ready && (attachedDocLabels.length > 0 || links.length > 0) ? ["Cloudflare R2"] : []),
+      ...(asksTimetable && timetableImage ? ["ตารางเรียน"] : []),
+      ...(attachedDocLabels.length > 0 ? [`อ่านไฟล์จริง ${attachedDocLabels.length} ไฟล์`] : []),
+    ];
+
     return Response.json(
       {
-        mode: "local-search",
-        reply: fallback.reply,
-        sources: fallback.sources,
+        mode: "gemini",
+        reply,
+        sources,
+        links,
       },
       { headers: noStore },
     );
