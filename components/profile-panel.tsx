@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { DocumentsView } from "@/components/documents-view";
 import { HomeworkView } from "@/components/homework-view";
 import { PersonalNotesView } from "@/components/personal-notes-view";
@@ -20,6 +20,7 @@ type ProfilePanelProps = {
   adminOpen: boolean;
   onToggleAdmin: () => void;
   adminPanel: ReactNode;
+  onDetailChange?: (open: boolean) => void;
 };
 
 export function ProfilePanel({
@@ -30,11 +31,18 @@ export function ProfilePanel({
   adminOpen,
   onToggleAdmin,
   adminPanel,
+  onDetailChange,
 }: ProfilePanelProps) {
   const [installHint, setInstallHint] = useState<string | null>(null);
   const [subView, setSubView] = useState<
     "timetable" | "homework" | "notes" | "documents" | null
   >(null);
+
+  useEffect(() => {
+    const isChatPage = subView !== null;
+    onDetailChange?.(isChatPage);
+    return () => onDetailChange?.(false);
+  }, [subView, onDetailChange]);
 
   if (subView === "timetable") {
     return <TimetableView onBack={() => setSubView(null)} />;

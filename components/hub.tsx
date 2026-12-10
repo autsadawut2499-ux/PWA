@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { AdminPanel } from "@/components/admin-panel";
+import { AiChatDock } from "@/components/ai-chat-dock";
 import { InboxPanel } from "@/components/inbox-panel";
 import { MusicPanel } from "@/components/music-panel";
 import { ProfilePanel, type BeforeInstallPromptEvent } from "@/components/profile-panel";
@@ -59,6 +60,7 @@ function standaloneServerSnapshot() {
 export function Hub({ subjects }: { subjects: Subject[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<AppTab>("profile");
+  const [profileDetailOpen, setProfileDetailOpen] = useState(false);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
@@ -404,12 +406,15 @@ export function Hub({ subjects }: { subjects: Subject[] }) {
                     adminOpen={adminOpen}
                     onToggleAdmin={toggleAdmin}
                     adminPanel={adminPanelNode}
+                    onDetailChange={setProfileDetailOpen}
                   />
                 ) : null}
               </main>
             </>
           )}
         </div>
+
+        {tab === "profile" && profileDetailOpen && !selected ? <AiChatDock /> : null}
 
         {!selected ? (
           <TabBar
