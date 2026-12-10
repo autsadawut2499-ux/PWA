@@ -10,6 +10,12 @@ import {
   type DocFolderRow,
 } from "@/lib/documents-db";
 import {
+  ensureAiChatSchema,
+  pruneOldAiChatMessages,
+  rowToAiChatMessage,
+  type AiChatMessageRow,
+} from "@/lib/ai-chat-db";
+import {
   ensureHomeworkSchema,
   rowToHomework,
   type HomeworkRow,
@@ -662,12 +668,40 @@ export async function POST(request: Request) {
       ...(attachedDocLabels.length > 0 ? [`อ่านไฟล์จริง ${attachedDocLabels.length} ไฟล์`] : []),
     ];
 
+    let userMessageId: string | undefined;
+    let assistantMessageId: string | undefined;
+
+    if (databaseUrl()) {
+      try {
+        const sql = sqlClient();
+        if (sql) {
+          await ensureAiChatSchema(sql);
+          await pruneOldAiChatMessages(sql);
+          const now = Date.now();
+          userMessageId = `u-${now}-${Math.random().toString(36).slice(2, 6)}`;
+          assistantMessageId = `a-${now + 1}-${Math.random().toString(36).slice(2, 6)}`;
+          await sql`
+            insert into ai_chat_messages (id, role, content, sources, links)
+            values (${userMessageId}, 'user', ${message}, '[]'::jsonb, '[]'::jsonb)
+          `;
+          await sql`
+            insert into ai_chat_messages (id, role, content, sources, links)
+            values (${assistantMessageId}, 'assistant', ${reply}, ${JSON.stringify(sources)}::jsonb, ${JSON.stringify(links)}::jsonb)
+          `;
+        }
+      } catch {
+        // do not block reply if DB write fails
+      }
+    }
+
     return Response.json(
       {
         mode: "gemini",
         reply,
         sources,
         links,
+        userMessageId,
+        assistantMessageId,
       },
       { headers: noStore },
     );
@@ -677,6 +711,61 @@ export async function POST(request: Request) {
         error:
           err instanceof Error ? err.message : "ผู้ช่วย AI ตอบกลับไม่สำเร็จ ลองใหม่อีกครั้ง",
       },
+      { status: 500, headers: noStore },
+    );
+  }
+}
+
+export async function GET() {
+  await connection();
+  if (!databaseUrl()) {
+    return Response.json({ mode: "sample", messages: [] }, { headers: noStore });
+  }
+
+  try {
+    const sql = sqlClient();
+    if (!sql) {
+      return Response.json({ mode: "sample", messages: [] }, { headers: noStore });
+    }
+    await ensureAiChatSchema(sql);
+    await pruneOldAiChatMessages(sql);
+    const rows = await sql`
+      select id, role, content, sources, links, created_at
+      from ai_chat_messages
+      order by created_at asc
+    `;
+    return Response.json(
+      {
+        mode: "neon",
+        messages: (rows as AiChatMessageRow[]).map(rowToAiChatMessage),
+      },
+      { headers: noStore },
+    );
+  } catch {
+    return Response.json(
+      { error: "โหลดประวัติแชทไม่สำเร็จ" },
+      { status: 500, headers: noStore },
+    );
+  }
+}
+
+export async function DELETE() {
+  await connection();
+  if (!databaseUrl()) {
+    return Response.json({ ok: true }, { headers: noStore });
+  }
+
+  try {
+    const sql = sqlClient();
+    if (!sql) {
+      return Response.json({ ok: true }, { headers: noStore });
+    }
+    await ensureAiChatSchema(sql);
+    await sql`delete from ai_chat_messages`;
+    return Response.json({ ok: true }, { headers: noStore });
+  } catch {
+    return Response.json(
+      { error: "ล้างประวัติแชทไม่สำเร็จ" },
       { status: 500, headers: noStore },
     );
   }

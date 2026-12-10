@@ -37,15 +37,51 @@ export function AiChatDock() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seqRef = useRef(1);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/ai-chat", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { messages?: ChatMessage[] } | null) => {
+        if (!active || !data || !Array.isArray(data.messages)) return;
+        setMessages(data.messages);
+      })
+      .catch(() => {
+        // ignore load errors
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (open) {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [messages, loading, open]);
+
+  async function handleClearChat() {
+    if (clearing || messages.length === 0) return;
+    const confirmed = window.confirm("ล้างประวัติแชททั้งหมด?");
+    if (!confirmed) return;
+    setClearing(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/ai-chat", { method: "DELETE" });
+      if (!res.ok) {
+        throw new Error("ล้างประวัติแชทไม่สำเร็จ");
+      }
+      setMessages([]);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "ล้างประวัติแชทไม่สำเร็จ");
+    } finally {
+      setClearing(false);
+    }
+  }
 
   async function sendQuestion(text: string) {
     const clean = text.trim();
@@ -128,21 +164,38 @@ export function AiChatDock() {
         className="fixed inset-x-0 top-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 flex w-full flex-col bg-[#07111f] sm:absolute sm:inset-x-0 sm:top-0 sm:bottom-[64px]"
       >
         {/* Full-screen Chat Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#0b152a] px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0b152a] px-4 py-3">
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-bold text-white">ผู้ช่วย AI</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="truncate text-sm font-bold text-white">ผู้ช่วย AI</h2>
+              <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                เก็บประวัติแชท 30 วัน
+              </span>
+            </div>
             <p className="truncate text-[11px] text-cyan-300">
               ค้นหาครบ 4 ส่วน: ตารางเรียน · ส่งงาน · บันทึก · เอกสาร R2
             </p>
           </div>
-          <button
-            type="button"
-            aria-label="ย่อหน้าต่างแชท AI"
-            className="shrink-0 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200"
-            onClick={() => setOpen(false)}
-          >
-            ย่อลง
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {messages.length > 0 ? (
+              <button
+                type="button"
+                disabled={clearing || loading}
+                className="rounded-full border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 disabled:opacity-50"
+                onClick={() => void handleClearChat()}
+              >
+                {clearing ? "กำลังล้าง..." : "ล้างแชท"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-label="ย่อหน้าต่างแชท AI"
+              className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200"
+              onClick={() => setOpen(false)}
+            >
+              ย่อลง
+            </button>
+          </div>
         </div>
 
         {/* Full-Height Messages Area */}
