@@ -58,7 +58,7 @@ function standaloneServerSnapshot() {
 
 export function Hub({ subjects }: { subjects: Subject[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<AppTab>("home");
+  const [tab, setTab] = useState<AppTab>("profile");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});

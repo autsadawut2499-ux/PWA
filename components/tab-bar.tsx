@@ -12,10 +12,10 @@ type TabBarProps = {
 
 export function TabBar({ tab, onHome, onMusic, onInbox, onProfile }: TabBarProps) {
   const items = [
-    { id: "home" as const, label: "Home", icon: <HomeIcon />, onClick: onHome },
+    { id: "home" as const, label: "Videos", icon: <VideosIcon />, onClick: onHome },
     { id: "music" as const, label: "Music", icon: <MusicIcon />, onClick: onMusic },
     { id: "inbox" as const, label: "Inbox", icon: <MailIcon />, onClick: onInbox },
-    { id: "profile" as const, label: "Profile", icon: <UserIcon />, onClick: onProfile },
+    { id: "profile" as const, label: "Home", icon: <UserIcon />, onClick: onProfile },
   ];
 
   return (
@@ -43,10 +43,11 @@ export function TabBar({ tab, onHome, onMusic, onInbox, onProfile }: TabBarProps
   );
 }
 
-function HomeIcon() {
+function VideosIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-8Z" />
+      <rect x="3" y="5" width="18" height="14" rx="3" />
+      <path d="m10 9 5 3-5 3V9Z" fill="currentColor" stroke="none" />
     </svg>
   );
 }

@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1188.0",
     "@neondatabase/serverless": "^1.2.2",
     "next": "16.5.1",
     "react": "19.3.1",

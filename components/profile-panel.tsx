@@ -1,6 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { DocumentsView } from "@/components/documents-view";
+import { HomeworkView } from "@/components/homework-view";
+import { PersonalNotesView } from "@/components/personal-notes-view";
+import { TimetableView } from "@/components/timetable-view";
 import { APP_CONFIG } from "@/lib/config";
 
 export type BeforeInstallPromptEvent = Event & {
@@ -28,6 +32,22 @@ export function ProfilePanel({
   adminPanel,
 }: ProfilePanelProps) {
   const [installHint, setInstallHint] = useState<string | null>(null);
+  const [subView, setSubView] = useState<
+    "timetable" | "homework" | "notes" | "documents" | null
+  >(null);
+
+  if (subView === "timetable") {
+    return <TimetableView onBack={() => setSubView(null)} />;
+  }
+  if (subView === "homework") {
+    return <HomeworkView onBack={() => setSubView(null)} />;
+  }
+  if (subView === "notes") {
+    return <PersonalNotesView onBack={() => setSubView(null)} />;
+  }
+  if (subView === "documents") {
+    return <DocumentsView onBack={() => setSubView(null)} />;
+  }
 
   async function handleInstall() {
     if (installPrompt) {
@@ -99,7 +119,7 @@ export function ProfilePanel({
             aria-expanded={adminOpen}
             onClick={onToggleAdmin}
           >
-            + Admin
+            สร้างคลังวิดีโอ
           </button>
           {installHint ? (
             <p className="rounded-2xl border border-white/10 bg-[#07111f] px-4 py-3 text-left text-sm leading-relaxed text-slate-200">
@@ -109,6 +129,114 @@ export function ProfilePanel({
         </div>
       </div>
       {adminPanel}
+
+      <div className="mt-4 grid grid-cols-2 gap-3 pb-16">
+        <button
+          type="button"
+          className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-3xl border border-cyan-400/50 bg-[#0c1830] px-3 py-4 text-center shadow-[0_0_16px_rgba(34,211,238,0.16)] transition-transform active:scale-[0.98]"
+          onClick={() => setSubView("timetable")}
+        >
+          <TimetableIcon />
+          <span className="text-sm font-semibold text-white">ตารางเรียน</span>
+        </button>
+        <button
+          type="button"
+          className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-3xl border border-violet-400/50 bg-[#0c1830] px-3 py-4 text-center shadow-[0_0_16px_rgba(167,139,250,0.18)] transition-transform active:scale-[0.98]"
+          onClick={() => setSubView("homework")}
+        >
+          <HomeworkIcon />
+          <span className="text-sm font-semibold text-white">บันทึกส่งงาน</span>
+        </button>
+        <button
+          type="button"
+          className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-3xl border border-emerald-400/50 bg-[#0c1830] px-3 py-4 text-center shadow-[0_0_16px_rgba(52,211,153,0.16)] transition-transform active:scale-[0.98]"
+          onClick={() => setSubView("notes")}
+        >
+          <PersonalNoteIcon />
+          <span className="text-sm font-semibold text-white">บันทึกส่วนตัว</span>
+        </button>
+        <button
+          type="button"
+          className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-3xl border border-amber-400/50 bg-[#0c1830] px-3 py-4 text-center shadow-[0_0_16px_rgba(251,191,36,0.16)] transition-transform active:scale-[0.98]"
+          onClick={() => setSubView("documents")}
+        >
+          <DocumentVaultIcon />
+          <span className="text-sm font-semibold text-white">ที่เก็บเอกสาร</span>
+        </button>
+      </div>
     </section>
+  );
+}
+
+function DocumentVaultIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-8 w-8 text-amber-300"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z" />
+      <path d="M8 13h8M8 16h5" />
+    </svg>
+  );
+}
+
+function PersonalNoteIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-8 w-8 text-emerald-300"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 4h11l3 3v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z" />
+      <path d="M8 10h8M8 14h8M8 18h5" />
+    </svg>
+  );
+}
+
+function HomeworkIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-8 w-8 text-violet-300"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 4h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
+      <path d="M9 2h6v4H9V2Z" />
+      <path d="m10 12 1.5 1.5L14.5 10M10 17h4" />
+    </svg>
+  );
+}
+
+function TimetableIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-8 w-8 text-cyan-300"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="17" rx="3" />
+      <path d="M8 2v4M16 2v4M3 10h18M9 10v11M15 10v11M3 15.5h18" />
+    </svg>
   );
 }
