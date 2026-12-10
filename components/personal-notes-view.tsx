@@ -1,11 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
+  createPersonalNote,
+  deletePersonalNote,
+  fetchPersonalNotes,
   formatThaiDateFull,
   formatThaiDateShort,
   loadPersonalNotes,
   savePersonalNotes,
+  updatePersonalNote,
   type PersonalNote,
 } from "@/lib/personal-notes-store";
 
@@ -172,6 +176,8 @@ function exportNoteToPng(note: PersonalNote) {
 
 export function PersonalNotesView({ onBack }: PersonalNotesViewProps) {
   const [notes, setNotes] = useState<PersonalNote[]>(() => loadPersonalNotes());
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -184,12 +190,33 @@ export function PersonalNotesView({ onBack }: PersonalNotesViewProps) {
   const [editError, setEditError] = useState<string | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    fetchPersonalNotes()
+      .then((res) => {
+        if (!active) return;
+        if (res.mode === "neon") {
+          setNotes(res.notes);
+          savePersonalNotes(res.notes);
+        }
+      })
+      .catch(() => {
+        // fallback to cached localStorage notes
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   function persist(next: PersonalNote[]) {
     setNotes(next);
     savePersonalNotes(next);
   }
 
-  function handleAdd(event: FormEvent<HTMLFormElement>) {
+  async function handleAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanTitle = title.trim();
     const cleanContent = content.trim();
@@ -202,19 +229,22 @@ export function PersonalNotesView({ onBack }: PersonalNotesViewProps) {
       return;
     }
 
-    const now = new Date().toISOString();
-    const newNote: PersonalNote = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      title: cleanTitle,
-      content: cleanContent,
-      createdAt: now,
-    };
-
-    persist([newNote, ...notes]);
-    setTitle("");
-    setContent("");
+    setBusy(true);
     setFormError(null);
-    setFormOpen(false);
+    try {
+      const created = await createPersonalNote({
+        title: cleanTitle,
+        content: cleanContent,
+      });
+      persist([created, ...notes]);
+      setTitle("");
+      setContent("");
+      setFormOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "บันทึกส่วนตัวไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openDetail(note: PersonalNote) {
@@ -232,7 +262,7 @@ export function PersonalNotesView({ onBack }: PersonalNotesViewProps) {
     setEditing(true);
   }
 
-  function handleSaveEdit(event: FormEvent<HTMLFormElement>) {
+  async function handleSaveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedId) return;
     const cleanTitle = editTitle.trim();
@@ -246,25 +276,37 @@ export function PersonalNotesView({ onBack }: PersonalNotesViewProps) {
       return;
     }
 
-    const updatedAt = new Date().toISOString();
-    persist(
-      notes.map((item) =>
-        item.id === selectedId
-          ? { ...item, title: cleanTitle, content: cleanContent, updatedAt }
-          : item,
-      ),
-    );
-    setEditing(false);
+    setBusy(true);
     setEditError(null);
+    try {
+      const updated = await updatePersonalNote(selectedId, {
+        title: cleanTitle,
+        content: cleanContent,
+      });
+      persist(notes.map((item) => (item.id === selectedId ? updated : item)));
+      setEditing(false);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "แก้ไขบันทึกส่วนตัวไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function handleDelete(note: PersonalNote) {
+  async function handleDelete(note: PersonalNote) {
     const confirmed = window.confirm(`ลบบันทึก "${note.title}"?`);
     if (!confirmed) return;
-    persist(notes.filter((item) => item.id !== note.id));
-    setSelectedId(null);
-    setEditing(false);
-    setExportStatus(null);
+    setBusy(true);
+    try {
+      await deletePersonalNote(note.id);
+      persist(notes.filter((item) => item.id !== note.id));
+      setSelectedId(null);
+      setEditing(false);
+      setExportStatus(null);
+    } catch {
+      // ignore
+    } finally {
+      setBusy(false);
+    }
   }
 
   function handleExport(note: PersonalNote) {
@@ -472,9 +514,10 @@ export function PersonalNotesView({ onBack }: PersonalNotesViewProps) {
           <div className="flex gap-2 pt-1">
             <button
               type="submit"
-              className="min-h-11 flex-1 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 text-sm font-semibold text-[#041018]"
+              disabled={busy}
+              className="min-h-11 flex-1 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 text-sm font-semibold text-[#041018] disabled:opacity-60"
             >
-              บันทึก
+              {busy ? "กำลังบันทึก..." : "บันทึก"}
             </button>
             <button
               type="button"
@@ -519,6 +562,10 @@ export function PersonalNotesView({ onBack }: PersonalNotesViewProps) {
               </li>
             ))}
           </ul>
+        </div>
+      ) : loading ? (
+        <div className="mt-4 rounded-2xl border border-white/10 bg-[#0c1830] px-4 py-8 text-center text-xs text-slate-400">
+          กำลังโหลดบันทึกส่วนตัว...
         </div>
       ) : (
         <div className="mt-4 rounded-2xl border border-white/10 bg-[#0c1830] px-4 py-8 text-center text-xs text-slate-400">

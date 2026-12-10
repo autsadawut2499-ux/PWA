@@ -9,6 +9,17 @@ import {
   type DocFileRow,
   type DocFolderRow,
 } from "@/lib/documents-db";
+import {
+  ensureHomeworkSchema,
+  rowToHomework,
+  type HomeworkRow,
+} from "@/lib/homework-db";
+import { formatDueDate, getHomeworkStatus } from "@/lib/homework-store";
+import {
+  ensurePersonalNotesSchema,
+  rowToPersonalNote,
+  type PersonalNoteRow,
+} from "@/lib/personal-notes-db";
 import { getFromR2, isR2Configured } from "@/lib/r2";
 import { readR2FileText } from "@/lib/r2-text";
 
@@ -352,8 +363,8 @@ export async function POST(request: Request) {
   }
 
   const history = Array.isArray(body.history) ? body.history : [];
-  const homework = Array.isArray(body.homework) ? body.homework : [];
-  const notes = Array.isArray(body.notes) ? body.notes : [];
+  let homework = Array.isArray(body.homework) ? body.homework : [];
+  let notes = Array.isArray(body.notes) ? body.notes : [];
 
   let timetableImage: string | null = null;
   let folders: ReturnType<typeof rowToFolder>[] = [];
@@ -365,8 +376,13 @@ export async function POST(request: Request) {
     try {
       const sql = sqlClient();
       if (sql) {
-        await ensureDocumentsSchema(sql);
-        const [ttRows, folderRows, fileRows, clipRows, inboxRows] = await Promise.all([
+        await Promise.all([
+          ensureDocumentsSchema(sql),
+          ensureHomeworkSchema(sql),
+          ensurePersonalNotesSchema(sql),
+        ]);
+        const [ttRows, folderRows, fileRows, clipRows, inboxRows, hwRows, noteRows] =
+          await Promise.all([
           sql`select image_data from profile_assets where key = 'timetable' limit 1`.catch(
             () => [],
           ),
@@ -382,6 +398,12 @@ export async function POST(request: Request) {
           sql`select id, title, description, url from inbox_links order by created_at desc`.catch(
             () => [],
           ),
+          sql`select id, title, subject, due_date, details, submitted, created_at from homework_items order by created_at desc`.catch(
+            () => [],
+          ),
+          sql`select id, title, content, created_at, updated_at from personal_notes order by created_at desc`.catch(
+            () => [],
+          ),
         ]);
 
         timetableImage =
@@ -390,6 +412,33 @@ export async function POST(request: Request) {
         rawFiles = (fileRows as DocFileRow[]).map(rowToFile);
         clips = clipRows as ClipRow[];
         inboxLinks = inboxRows as InboxRow[];
+        const dbHomework = (hwRows as HomeworkRow[]).map((row) => {
+          const item = rowToHomework(row);
+          return {
+            id: item.id,
+            title: item.title,
+            subject: item.subject,
+            dueDate: formatDueDate(item.dueDate),
+            details: item.details,
+            submitted: item.submitted,
+            statusLabel: getHomeworkStatus(item.dueDate, item.submitted).label,
+          };
+        });
+        if (dbHomework.length > 0) {
+          homework = dbHomework;
+        }
+        const dbNotes = (noteRows as PersonalNoteRow[]).map((row) => {
+          const item = rowToPersonalNote(row);
+          return {
+            id: item.id,
+            title: item.title,
+            content: item.content,
+            createdAt: item.createdAt,
+          };
+        });
+        if (dbNotes.length > 0) {
+          notes = dbNotes;
+        }
       }
     } catch {
       // continue with available sources

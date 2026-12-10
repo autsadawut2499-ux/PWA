@@ -1,13 +1,17 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ThaiDatePicker } from "@/components/thai-date-picker";
 import {
+  createHomeworkItem,
+  deleteHomeworkItem,
+  fetchHomeworkItems,
   formatDueDate,
   getHomeworkStatus,
   HOMEWORK_SUBJECTS,
   OTHER_SUBJECT_OPTION,
   readHomeworkItems,
+  updateHomeworkItem,
   writeHomeworkItems,
   type HomeworkItem,
   type HomeworkStatusTone,
@@ -47,12 +51,26 @@ export function HomeworkView({ onBack }: HomeworkViewProps) {
 
   const selected = items.find((item) => item.id === selectedId) ?? null;
 
+  useEffect(() => {
+    let active = true;
+    void fetchHomeworkItems()
+      .then((serverItems) => {
+        if (active) setItems(serverItems);
+      })
+      .catch(() => {
+        // keep cached localStorage items if offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   function persist(next: HomeworkItem[]) {
     setItems(next);
     writeHomeworkItems(next);
   }
 
-  function handleAdd(event: FormEvent<HTMLFormElement>) {
+  async function handleAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedTitle = title.trim();
     const resolvedSubject =
@@ -71,30 +89,40 @@ export function HomeworkView({ onBack }: HomeworkViewProps) {
       return;
     }
 
-    const newItem: HomeworkItem = {
-      id: crypto.randomUUID(),
-      title: trimmedTitle,
-      subject: resolvedSubject,
-      dueDate,
-      details: details.trim(),
-      submitted: false,
-      createdAt: Date.now(),
-    };
-
-    persist([newItem, ...items]);
-    setTitle("");
-    setSubjectChoice(HOMEWORK_SUBJECTS[0]);
-    setCustomSubject("");
-    setDueDate("");
-    setDetails("");
-    setFormError(null);
-    setFormOpen(false);
+    try {
+      const created = await createHomeworkItem({
+        title: trimmedTitle,
+        subject: resolvedSubject,
+        dueDate,
+        details: details.trim(),
+      });
+      persist([created, ...items]);
+      setTitle("");
+      setSubjectChoice(HOMEWORK_SUBJECTS[0]);
+      setCustomSubject("");
+      setDueDate("");
+      setDetails("");
+      setFormError(null);
+      setFormOpen(false);
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : "บันทึกส่งงานไม่สำเร็จ");
+    }
   }
 
-  function toggleSubmitted(id: string) {
+  async function toggleSubmitted(id: string) {
+    const target = items.find((item) => item.id === id);
+    if (!target) return;
+    const nextSubmitted = !target.submitted;
     persist(
-      items.map((item) => (item.id === id ? { ...item, submitted: !item.submitted } : item)),
+      items.map((item) => (item.id === id ? { ...item, submitted: nextSubmitted } : item)),
     );
+    try {
+      const updated = await updateHomeworkItem(id, { submitted: nextSubmitted });
+      persist(items.map((item) => (item.id === id ? updated : item)));
+    } catch {
+      // revert on failure
+      persist(items);
+    }
   }
 
   function openDetail(item: HomeworkItem) {
@@ -118,7 +146,7 @@ export function HomeworkView({ onBack }: HomeworkViewProps) {
     setEditing(true);
   }
 
-  function handleSaveEdit(event: FormEvent<HTMLFormElement>) {
+  async function handleSaveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
 
@@ -139,30 +167,33 @@ export function HomeworkView({ onBack }: HomeworkViewProps) {
       return;
     }
 
-    persist(
-      items.map((item) =>
-        item.id === selected.id
-          ? {
-              ...item,
-              title: trimmedTitle,
-              subject: resolvedSubject,
-              dueDate: editDueDate,
-              details: editDetails.trim(),
-            }
-          : item,
-      ),
-    );
-    setEditing(false);
-    setEditError(null);
+    try {
+      const updated = await updateHomeworkItem(selected.id, {
+        title: trimmedTitle,
+        subject: resolvedSubject,
+        dueDate: editDueDate,
+        details: editDetails.trim(),
+      });
+      persist(items.map((item) => (item.id === selected.id ? updated : item)));
+      setEditing(false);
+      setEditError(null);
+    } catch (err: unknown) {
+      setEditError(err instanceof Error ? err.message : "แก้ไขรายการงานไม่สำเร็จ");
+    }
   }
 
-  function handleDelete(item: HomeworkItem) {
+  async function handleDelete(item: HomeworkItem) {
     const confirmed = window.confirm(`ลบงาน "${item.title}"?`);
     if (!confirmed) return;
-    persist(items.filter((entry) => entry.id !== item.id));
-    if (selectedId === item.id) {
-      setSelectedId(null);
-      setEditing(false);
+    try {
+      await deleteHomeworkItem(item.id);
+      persist(items.filter((entry) => entry.id !== item.id));
+      if (selectedId === item.id) {
+        setSelectedId(null);
+        setEditing(false);
+      }
+    } catch (err: unknown) {
+      setEditError(err instanceof Error ? err.message : "ลบรายการงานไม่สำเร็จ");
     }
   }
 

@@ -20,7 +20,7 @@ export type HomeworkItem = {
   dueDate: string; // YYYY-MM-DD
   details: string;
   submitted: boolean;
-  createdAt: number;
+  createdAt: number | string;
 };
 
 export type HomeworkStatusTone = "done" | "upcoming" | "today" | "overdue";
@@ -106,7 +106,10 @@ export function readHomeworkItems(): HomeworkItem[] {
           dueDate: rec.dueDate,
           details: typeof rec.details === "string" ? rec.details : "",
           submitted: Boolean(rec.submitted),
-          createdAt: typeof rec.createdAt === "number" ? rec.createdAt : 0,
+          createdAt:
+            typeof rec.createdAt === "number" || typeof rec.createdAt === "string"
+              ? rec.createdAt
+              : 0,
         },
       ];
     });
@@ -120,4 +123,58 @@ export function writeHomeworkItems(items: HomeworkItem[]) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
   } catch {}
+}
+
+export async function fetchHomeworkItems(): Promise<HomeworkItem[]> {
+  const res = await fetch("/api/homework", { cache: "no-store" });
+  const data = (await res.json()) as { items?: HomeworkItem[]; error?: string };
+  if (!res.ok || !Array.isArray(data.items)) {
+    throw new Error(data.error || "โหลดรายการบันทึกส่งงานไม่สำเร็จ");
+  }
+  writeHomeworkItems(data.items);
+  return data.items;
+}
+
+export async function createHomeworkItem(input: {
+  title: string;
+  subject: string;
+  dueDate: string;
+  details: string;
+}): Promise<HomeworkItem> {
+  const res = await fetch("/api/homework", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const data = (await res.json()) as { item?: HomeworkItem; error?: string };
+  if (!res.ok || !data.item) {
+    throw new Error(data.error || "บันทึกส่งงานไม่สำเร็จ");
+  }
+  return data.item;
+}
+
+export async function updateHomeworkItem(
+  id: string,
+  patch: Partial<Pick<HomeworkItem, "title" | "subject" | "dueDate" | "details" | "submitted">>,
+): Promise<HomeworkItem> {
+  const res = await fetch(`/api/homework/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  const data = (await res.json()) as { item?: HomeworkItem; error?: string };
+  if (!res.ok || !data.item) {
+    throw new Error(data.error || "แก้ไขรายการงานไม่สำเร็จ");
+  }
+  return data.item;
+}
+
+export async function deleteHomeworkItem(id: string): Promise<void> {
+  const res = await fetch(`/api/homework/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || "ลบรายการงานไม่สำเร็จ");
+  }
 }

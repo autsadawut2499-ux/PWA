@@ -69,6 +69,73 @@ export function savePersonalNotes(notes: PersonalNote[]): void {
   }
 }
 
+export async function fetchPersonalNotes(): Promise<{
+  mode: "neon" | "sample";
+  notes: PersonalNote[];
+}> {
+  const response = await fetch("/api/personal-notes", { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error("โหลดบันทึกส่วนตัวไม่สำเร็จ");
+  }
+  const data = (await response.json()) as {
+    mode?: "neon" | "sample";
+    notes?: PersonalNote[];
+  };
+  const notes = Array.isArray(data.notes) ? data.notes : [];
+  if (data.mode === "neon") {
+    savePersonalNotes(notes);
+  }
+  return { mode: data.mode === "neon" ? "neon" : "sample", notes };
+}
+
+export async function createPersonalNote(input: {
+  title: string;
+  content: string;
+}): Promise<PersonalNote> {
+  const response = await fetch("/api/personal-notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    note?: PersonalNote;
+    error?: string;
+  };
+  if (!response.ok || !data.note) {
+    throw new Error(data.error ?? "บันทึกส่วนตัวไม่สำเร็จ");
+  }
+  return data.note;
+}
+
+export async function updatePersonalNote(
+  id: string,
+  input: { title: string; content: string },
+): Promise<PersonalNote> {
+  const response = await fetch(`/api/personal-notes/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    note?: PersonalNote;
+    error?: string;
+  };
+  if (!response.ok || !data.note) {
+    throw new Error(data.error ?? "แก้ไขบันทึกส่วนตัวไม่สำเร็จ");
+  }
+  return data.note;
+}
+
+export async function deletePersonalNote(id: string): Promise<void> {
+  const response = await fetch(`/api/personal-notes/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? "ลบบันทึกส่วนตัวไม่สำเร็จ");
+  }
+}
+
 export function formatThaiDateShort(isoDate: string): string {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return isoDate;
